@@ -10,6 +10,8 @@ multiple accounts when the free **2,000 words/week** quota runs low.
 
 > 🌏 [中文版 README](README.md) — the Chinese one is more detailed.
 
+**Windows x64 preview:** an Electron tray app is available in [windows/](windows/README.md), with account capture/import, DPAPI storage, quota monitoring, and verified session switching with rollback. UI and DPAPI smoke tests run on Windows. Real Typeless login/quota handoff still needs client testing; signup, device reset, and onboarding automation have not been ported.
+
 ---
 
 ## The problem

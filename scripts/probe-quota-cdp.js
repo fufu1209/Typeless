@@ -147,46 +147,30 @@ function pickTarget(targets) {
 
 async function evaluate(wsUrl, expression, timeoutMs) {
   const socket = new WebSocket(wsUrl);
-  const pending = new Map();
-  let nextId = 1;
-  let timer = null;
-  const cleanup = () => {
-    if (timer) clearTimeout(timer);
-    try { socket.close(); } catch { /* ignore */ }
-  };
-  socket.onmessage = (event) => {
-    let message;
-    try { message = JSON.parse(event.data); } catch { return; }
-    if (message.id && pending.has(message.id)) {
-      const resolve = pending.get(message.id);
-      pending.delete(message.id);
-      resolve(message);
-    }
-  };
-  await new Promise((resolve, reject) => {
-    socket.onopen = resolve;
-    socket.onerror = () => reject(new Error('WebSocket 连接失败'));
-    timer = setTimeout(() => reject(new Error('WebSocket 连接超时')), timeoutMs);
-  });
+  let timer;
   try {
     const response = await new Promise((resolve, reject) => {
-      const id = nextId++;
-      pending.set(id, resolve);
-      socket.send(JSON.stringify({
-        id,
+      timer = setTimeout(() => reject(new Error('DevTools 请求超时')), timeoutMs);
+      socket.onerror = () => reject(new Error('WebSocket 连接失败'));
+      socket.onclose = () => reject(new Error('WebSocket 在收到响应前关闭'));
+      socket.onmessage = (event) => {
+        let message;
+        try { message = JSON.parse(event.data); } catch { return; }
+        if (message.id === 1) resolve(message);
+      };
+      socket.onopen = () => socket.send(JSON.stringify({
+        id: 1,
         method: 'Runtime.evaluate',
         params: { expression, awaitPromise: true, returnByValue: true, userGesture: true }
       }));
-      setTimeout(() => reject(new Error('Runtime.evaluate 超时')), timeoutMs);
     });
     if (response.error) throw new Error(response.error.message || 'Runtime.evaluate 失败');
     const result = response.result || {};
-    if (result.exceptionDetails) {
-      throw new Error(result.exceptionDetails.text || 'JS 异常');
-    }
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.text || 'JS 异常');
     return result.result && result.result.value;
   } finally {
-    cleanup();
+    clearTimeout(timer);
+    socket.close();
   }
 }
 
@@ -242,7 +226,11 @@ async function main() {
   }
 }
 
-main().then(() => process.exit(0)).catch((error) => {
-  console.error(`✗ ${error.message}`);
-  process.exit(1);
-});
+module.exports = { PROBE_EXPRESSION, pickTarget, evaluate, fetchJSON };
+
+if (require.main === module) {
+  main().then(() => process.exit(0)).catch((error) => {
+    console.error(`✗ ${error.message}`);
+    process.exit(1);
+  });
+}

@@ -3,6 +3,7 @@
 **Typeless 免费额度快用完时，自动换到下一个有额度的账号，你完全感觉不到。**
 
 [![Platform](https://img.shields.io/badge/macOS-13%2B-blue.svg)](https://www.apple.com/macos/)
+[![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D4.svg)](windows/README.md)
 [![Swift](https://img.shields.io/badge/Swift-6.0-orange.svg)](https://swift.org)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Version](https://img.shields.io/badge/version-2.9.0-blue.svg)](CHANGELOG.md)
@@ -44,6 +45,10 @@ Typeless 是一款很好用的 macOS 语音输入 / 转写工具，但免费账�
 ### 自检排障
 
 ![自检排障](docs/images/screenshot-5-diagnostics.png)
+
+## Windows 版本
+
+仓库包含独立的 Windows 桌面端：使用 Electron 托盘界面、Typeless DevTools 额度读取、加密会话导入、手动/后台账号切换和 MoeMail 连通性检查。**Windows 预览版已验证界面和 DPAPI，仍需在安装了 Typeless 的真实设备上验证登录态交接与额度读取**；目前不能标记为生产已验证。开发、构建和当前功能边界见 [windows/README.md](windows/README.md)。
 
 ---
 

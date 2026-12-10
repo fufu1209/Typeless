@@ -337,7 +337,8 @@ final class SwitchboardStore: ObservableObject {
     /// 需要铺到 Application Support 的自动化脚本清单。
     nonisolated static let automationScriptNames = [
         "extract-active-session.js",
-        "write-active-session.js"
+        "write-active-session.js",
+        "session-codec.js"
     ]
 
     /// 在 App 包内定位自动化脚本。三种打包形态都要能找到：

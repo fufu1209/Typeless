@@ -26,7 +26,8 @@ let package = Package(
             // 现在只此一份，由 build-app.sh 随包分发。
             resources: [
                 .copy("Resources/extract-active-session.js"),
-                .copy("Resources/write-active-session.js")
+                .copy("Resources/write-active-session.js"),
+                .copy("Resources/session-codec.js")
             ]
         ),
         .executableTarget(

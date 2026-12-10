@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none';">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Typeless Switchboard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <div class="brand"><span class="brand-mark">T</span><div><strong>Typeless</strong><small>Switchboard for Windows</small></div></div>
+    <nav><button class="nav active" data-page="accounts" data-icon="◎" aria-label="账号池">账号池</button><button class="nav" data-page="settings" data-icon="⚙" aria-label="连接设置">连接设置</button><button class="nav" data-page="diagnostics" data-icon="ⓘ" aria-label="自检排障">自检排障</button></nav>
+    <div class="sidebar-foot"><span class="dot"></span><span id="trayStatus">准备就绪</span></div>
+  </aside>
+  <main>
+    <header><div><h1 id="pageTitle">账号池</h1><p id="pageSubtitle">自动切换到仍有额度的 Typeless 账号</p></div><div class="header-actions"><button class="secondary" id="openTypeless">打开 Typeless</button><button class="primary" id="refreshQuota">刷新额度</button></div></header>
+    <section id="accounts" class="page active">
+      <div class="metrics"><div><small>账号总数</small><b id="totalCount">0</b></div><div><small>可用账号</small><b class="green" id="usableCount">0</b></div><div><small>当前剩余</small><b id="remainingCount">—</b></div><div><small>守护状态</small><b id="monitorState">已关闭</b></div></div>
+      <div class="toolbar"><div class="header-actions"><button class="primary" id="captureSession">捕获当前会话</button><button class="secondary" id="importSession">导入 JSON</button></div><label class="search"><span>⌕</span><input id="search" placeholder="搜索邮箱或名称"></label></div>
+      <div id="accountList" class="account-list"><div class="empty"><div class="empty-icon">◎</div><h2>还没有账号</h2><p>从 Typeless 导出登录会话 JSON 后导入，账号会加密保存到当前 Windows 用户配置。</p><button class="primary" id="emptyImport">导入第一个会话</button></div></div>
+    </section>
+    <section id="settings" class="page"><div class="card form"><h2>额度守护</h2><p class="muted">当当前账号剩余字数低于阈值时，自动切换到备用账号。</p><label>切换阈值（字数）<input id="threshold" type="number" min="1" max="1000000" value="120"></label><label class="toggle-row"><span><strong>开启后台自动切换</strong><small>每 60 秒检查一次额度</small></span><input id="autoSwitch" type="checkbox"><i></i></label><button class="primary" id="saveSettings">保存设置</button></div><div class="card form"><h2>MoeMail</h2><p class="muted">本版本仅检查邮箱服务连接；尚未提供自动注册。API Key 使用 Windows DPAPI 加密存储。</p><label>服务地址<input id="moemailURL" type="url" placeholder="https://mail.example.com"></label><label>API Key<input id="moemailKey" type="password" placeholder="留空则保持已保存的密钥"></label><button class="secondary" id="verifyMail">测试连接并保存</button></div></section>
+    <section id="diagnostics" class="page"><div class="card"><h2>Windows 环境</h2><div class="diag"><span>Typeless.exe</span><b id="typelessPath">检测中…</b></div><div class="diag"><span>安全存储</span><b id="secureStorage">检测中…</b></div><div class="diag"><span>数据目录</span><button class="link" id="revealData">打开目录</button></div></div><div class="card"><h2>切换说明</h2><p class="muted">Windows 版本使用官方 Typeless 的本地会话格式，切换前会校验目标邮箱并通过 Windows 用户加密存储保护本地数据。额度读取通过 Typeless 自己的 DevTools 协议完成，避免直接模拟官方客户端请求。</p><p class="muted">如果客户端升级后额度读取失败，请先退出 Typeless，再由本应用重新打开并重试。</p></div></section>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </main>
+  <script src="renderer.js"></script>
+</body>
+</html>

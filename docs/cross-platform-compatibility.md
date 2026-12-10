@@ -8,7 +8,7 @@
 |---|---|---|
 | macOS（本机） | 本机已验证 | SwiftUI App 已真实跑通过：MoeMail 生成邮箱、Typeless 注册/验证码、Chrome 会话同步、桌面端 handoff、新手引导跳过、设备身份重置。 |
 | macOS（其他电脑） | 兼容 | 路径/权限/API Key/Typeless 安装位置可能不同；先跑一键自检或 `scripts/typeless-portable-preflight.js`。 |
-| Windows | toolkit 兼容矩阵已纳入 | 路径、进程名、Credential Manager 目标、device.cache 位置按 `typeless-toolkit` 的 `lib/platform.js` 固化；Windows 原生壳层/GUI 需要后续按此矩阵接 UI。 |
+| Windows x64 | Electron 预览版 | 已提供账号池、托盘、DPAPI、会话捕获/导入、CDP 额度读取和带回滚的会话切换；界面和 DPAPI 已通过冒烟，真实 Typeless 会话交接仍待验收。见 [Windows 文档](../windows/README.md)。 |
 | Linux | 计划适配 | 源项目标注 Linux 未适配；必须显式填写可执行文件、数据目录、设备缓存目录和凭据删除策略后才能升级。 |
 
 ## 已纳入的 typeless-toolkit 关键点
@@ -94,13 +94,17 @@ node scripts/typeless-portable-preflight.js
 
 ### Windows
 
-当前仓库已经具备 Windows 兼容矩阵和只读预检脚本；要达到和 macOS App 同等的一键体验，需要补一个 Windows 壳层，复用这些模块：
+当前仓库提供 `windows/` Electron 预览版。先安装 Typeless Windows x64 客户端并登录，再在 Switchboard 中捕获当前会话和刷新额度。构建、数据边界和测试说明见 [windows/README.md](../windows/README.md)。
+
+以下链路尚需继续移植，当前不宣称与 macOS 功能对等：
 
 - MoeMail API 生成邮箱。
 - Playwright 注册/验证码桥接脚本。
 - Windows Credential Manager resetDevice。
 - Windows Chrome/Typeless 协议 handoff。
-- Windows 本地安全存储（Credential Manager 或 DPAPI）保存 API Key/密码。
+- 热备账号注册与 onboarding 自动化。
+
+Windows 已使用 DPAPI 保存 API Key、会话和切换备份。以下 `config.local.json` 只用于旧的只读预检，不会覆盖 Electron 客户端路径。
 
 预检命令：
 
@@ -123,5 +127,5 @@ node scripts/typeless-portable-preflight.js --config config.local.json
 
 - **本台 Mac：已完成并保持优先级最高。**
 - **另一台 Mac：配置和权限补齐后可按同一套逻辑跑。**
-- **Windows：底层平台矩阵已纳入并有只读预检；完整 GUI/一键壳层需下一步按这个矩阵封装，不能直接把 macOS App 原样拿去 Windows。**
+- **Windows：已有 Electron 预览版和 Windows 本地安全存储；真实 Typeless 会话交接仍待验收，自动注册及设备重置尚未移植。**
 - **Linux：不宣称已完成，保持 planned，避免误导。**

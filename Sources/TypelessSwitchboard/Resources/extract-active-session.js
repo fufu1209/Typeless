@@ -15,7 +15,6 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
 const https = require('https');
 const { spawnSync } = require('child_process');
 
@@ -84,7 +83,7 @@ function summarizeApiError(statusCode, bodyText) {
     if (!message && parsed.data && typeof parsed.data === 'object') {
       message = parsed.data.message || parsed.data.error || '';
     }
-  } catch (_) {}
+  } catch {}
   const combined = [message, compact].filter(Boolean).join(' | ');
   if (looksLikeDeviceUserLimit(combined) || looksLikeDeviceUserLimit(bodyText)) {
     return {
@@ -114,19 +113,19 @@ function readTypelessAppVersion() {
     const plist = fs.readFileSync('/Applications/Typeless.app/Contents/Info.plist', 'utf8');
     const m = plist.match(/<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/);
     if (m && m[1]) return m[1].trim();
-  } catch (_) {}
+  } catch {}
   // 2) 官方 App 自己写的版本文件
   try {
     const v = fs.readFileSync(path.join(APP_SUPPORT, 'last_version.txt'), 'utf8').trim();
     if (v) return v;
-  } catch (_) {}
+  } catch {}
   // 3) electron-store 的迁移版本号
   for (const f of ['app-storage.json', 'app-onboarding.json']) {
     try {
       const j = JSON.parse(fs.readFileSync(path.join(APP_SUPPORT, f), 'utf8'));
       const v = j && j.__internal__ && j.__internal__.migrations && j.__internal__.migrations.version;
       if (v) return String(v);
-    } catch (_) {}
+    } catch {}
   }
   return '';
 }
@@ -142,7 +141,7 @@ function extractKeysFromAsar() {
   let buf;
   try {
     buf = fs.readFileSync(asarPath);
-  } catch (_) {
+  } catch {
     return null;
   }
   const text = buf.toString('utf8');
@@ -160,7 +159,7 @@ function readTimeDiff() {
     const j = JSON.parse(fs.readFileSync(path.join(APP_SUPPORT, 'app-storage.json'), 'utf8'));
     const v = Number(j.TYPELESS_TIME_DIFF);
     return Number.isFinite(v) ? v : 0;
-  } catch (_) {
+  } catch {
     return 0;
   }
 }
@@ -170,7 +169,7 @@ function readDeviceId() {
     try {
       const j = JSON.parse(fs.readFileSync(path.join(APP_SUPPORT, f), 'utf8'));
       if (j.TYPELESS_DEVICE_ID) return String(j.TYPELESS_DEVICE_ID);
-    } catch (_) {}
+    } catch {}
   }
   return '';
 }
@@ -197,7 +196,7 @@ function profileCachePath() {
 function readProfileCache() {
   try {
     return JSON.parse(fs.readFileSync(profileCachePath(), 'utf8'));
-  } catch (_) {
+  } catch {
     return null;
   }
 }
@@ -207,7 +206,7 @@ function writeProfileCache(profile) {
     const p = profileCachePath();
     fs.mkdirSync(path.dirname(p), { recursive: true });
     fs.writeFileSync(p, JSON.stringify(profile, null, 2));
-  } catch (_) {}
+  } catch {}
 }
 
 /// 解析出本次要用的客户端指纹。
@@ -267,11 +266,7 @@ function swappedProfile(profile) {
 
 // ─────────────────────────────── 会话解密 ───────────────────────────────
 
-function sessionDerivedPassword(iv) {
-  const sha256Hex = crypto.createHash('sha256').update(os.platform() + '-' + os.arch()).digest('hex');
-  const pbkdf2Key = crypto.pbkdf2Sync(sha256Hex + 'Typeless', 'typeless-user-service', 10000, 32, 'sha256');
-  return crypto.pbkdf2Sync(pbkdf2Key, iv.toString(), 10000, 32, 'sha512');
-}
+const { sessionDerivedPassword } = require('./session-codec.js');
 
 function decryptActiveSession() {
   const userdataPath = path.join(APP_SUPPORT, 'user-data.json');
@@ -291,7 +286,7 @@ function decryptActiveSession() {
     const dec = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
     rawJsonString = dec.toString('utf8');
     credentials = JSON.parse(JSON.parse(rawJsonString).userData);
-  } catch (_) {
+  } catch {
     return { success: false, error: '本地缓存解密失败，可能是指纹不匹配或客户端已退出' };
   }
   if (!credentials.access_token || !credentials.user_id) {
@@ -376,7 +371,7 @@ function buildSignedHeaders(credentials, profile, pathname, nowMs) {
   };
 }
 
-function requestUsageStats(credentials, headers) {
+function requestUsageStats(_credentials, headers) {
   return new Promise((resolve) => {
     const req = https.request({
       hostname: API_HOST,
@@ -409,7 +404,7 @@ function parseUsageBody(statusCode, body) {
         info: `总字数: ${vt.total_words}, 已用秒数: ${Math.round(vt.total_audio_seconds)}秒`
       };
     }
-  } catch (_) {}
+  } catch {}
   return { error: summarizeApiError(200, body) };
 }
 

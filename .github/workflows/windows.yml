@@ -1,0 +1,56 @@
+name: Windows desktop preview
+
+on:
+  pull_request:
+    paths:
+      - 'windows/**'
+      - 'Sources/TypelessSwitchboard/Resources/*.js'
+      - 'Sources/TypelessSwitchboard/Store/SwitchboardStore.swift'
+      - 'Tests/SessionCodecChecks/**'
+      - 'scripts/probe-quota-cdp.js'
+      - 'Package.swift'
+      - '.github/workflows/windows.yml'
+  push:
+    branches: [main, feat/windows-desktop]
+    paths:
+      - 'windows/**'
+      - 'Sources/TypelessSwitchboard/Resources/*.js'
+      - 'Tests/SessionCodecChecks/**'
+      - 'scripts/probe-quota-cdp.js'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: node --test ../Tests/SessionCodecChecks/session-codec.test.cjs
+      - run: npm audit --audit-level=high
+      - run: npm run test:smoke
+      - run: npm run build
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - run: node scripts/smoke.cjs --packaged
+      - uses: actions/upload-artifact@v4
+        with:
+          name: typeless-switchboard-windows-x64-preview
+          path: |
+            windows/dist/TypelessSwitchboard-*-windows-x64.exe
+            windows/dist/smoke-*.png
+          if-no-files-found: error

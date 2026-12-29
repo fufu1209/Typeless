@@ -1,67 +1,64 @@
 import SwiftUI
 import TypelessSwitchboardCore
 
-// MARK: - 根容器：5 个 tab 取代原来的「侧边栏塞 20+ 控件 + 右侧嵌套 DisclosureGroup」
+// MARK: - v4.0.0 根容器：侧边栏 + 6 页
 //
-// 布局取舍：
-// - 顶部一条**常驻状态带**（额度摘要 + 错误横幅 + 一键换号），不管切到哪个 tab 都能看到
-//   最关键的「额度还有没有 / 现在用的哪个号」；
-// - 下面 TabView 承载 5 个功能面，每个 tab 内部用 NavigationStack + 统一卡片排版；
-// - 原来右侧 360px 的 InspectorView 拆散后按语义归位到对应 tab，不再有深层折叠。
+// 旧版把「会员号」和「免费号」混在同一个账号池 tab 里，用户第一眼看不出
+// 「我现在用的到底是不是会员号」。新版按语义拆开：
+//   总览（一眼看状态）/ 会员（3 天 Pro 试用号）/ 号池（免费号 + 过期会员）
+//   + 额度守护 / 注册与邮箱 / 自检排障。
 
 extension Notification.Name {
-    /// 顶部告警横幅 → 跳到「自检排障」tab。
     static let switchboardJumpToDiagnostics = Notification.Name("local.typeless.switchboard.jumpToDiagnostics")
+    static let switchboardJumpToMembership = Notification.Name("local.typeless.switchboard.jumpToMembership")
+    static let switchboardJumpToPool = Notification.Name("local.typeless.switchboard.jumpToPool")
 }
 
 struct RootView: View {
     @EnvironmentObject private var store: SwitchboardStore
 
-    @State private var selection: SwitchboardTab = .pool
+    @State private var selection: SwitchboardTab = RootView.initialTab()
     @State private var selectedAccountID: UUID?
-    // v2.6.8：边车优先。直接读钥匙串会在 ACL 不信任当前二进制时把主线程
-    // 冻死在授权框等待上（窗口都出不来），详见 KeychainStore.readAPIKeyPreferringSidecar。
+
+    /// 启动页可由 `defaults write local.typeless.switchboard switchboard.startTab membership`
+    /// 指定（仅用于截图 / 自动化验证，默认总览）。
+    private static func initialTab() -> SwitchboardTab {
+        guard let raw = UserDefaults.standard.string(forKey: "switchboard.startTab"),
+              let tab = SwitchboardTab(rawValue: raw) else { return .overview }
+        return tab
+    }
     @State private var apiKey = KeychainStore.readAPIKeyPreferringSidecar()
     @State private var commandLineAutomationStarted = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            GlobalStatusBar(selectedAccountID: $selectedAccountID)
+        HStack(spacing: 0) {
+            sidebar
 
             Divider()
 
-            TabView(selection: $selection) {
-                PoolTabView(selectedAccountID: $selectedAccountID)
-                    .tabItem { tabLabel(for: .pool) }
-                    .tag(SwitchboardTab.pool)
-
-                RotateTabView(selectedAccountID: $selectedAccountID, apiKey: $apiKey)
-                    .tabItem { tabLabel(for: .rotate) }
-                    .tag(SwitchboardTab.rotate)
-
-                QuotaGuardTabView()
-                    .tabItem { tabLabel(for: .quotaGuard) }
-                    .tag(SwitchboardTab.quotaGuard)
-
-                RegistrationTabView(apiKey: $apiKey, selectedAccountID: $selectedAccountID)
-                    .tabItem { tabLabel(for: .registration) }
-                    .tag(SwitchboardTab.registration)
-
-                DiagnosticsTabView()
-                    .tabItem { tabLabel(for: .diagnostics) }
-                    .tag(SwitchboardTab.diagnostics)
+            VStack(spacing: 0) {
+                GlobalStatusBar(selectedAccountID: $selectedAccountID)
+                Divider()
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .padding(16)
+            .background(Color(nsColor: .windowBackgroundColor))
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .fontDesign(.rounded)
         .onAppear {
             if selectedAccountID == nil {
-                selectedAccountID = store.state.accounts.first?.id
+                selectedAccountID = store.currentAccount?.id ?? store.poolAccounts.first?.id ?? store.state.accounts.first?.id
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .switchboardJumpToDiagnostics)) { _ in
             selection = .diagnostics
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .switchboardJumpToMembership)) { _ in
+            selection = .membership
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .switchboardJumpToPool)) { _ in
+            selection = .pool
         }
         .task {
             guard !commandLineAutomationStarted else { return }
@@ -72,98 +69,223 @@ struct RootView: View {
         }
     }
 
-    private func tabLabel(for tab: SwitchboardTab) -> some View {
-        Label(tab.title, systemImage: tab.symbolName)
+    // MARK: 侧边栏
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // 品牌区
+            HStack(spacing: 10) {
+                Image(systemName: "switch.2")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(
+                        LinearGradient(colors: [.indigo, .purple], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Typeless")
+                        .font(.system(size: 14, weight: .bold))
+                    Text("Switchboard")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 16)
+            .padding(.bottom, 14)
+
+            sectionLabel("工作台")
+            VStack(spacing: 2) {
+                ForEach([SwitchboardTab.overview, .membership, .pool]) { tab in
+                    SidebarItem(tab: tab, isSelected: selection == tab) { selection = tab }
+                }
+            }
+            .padding(.horizontal, 8)
+
+            sectionLabel("运行与设置")
+            VStack(spacing: 2) {
+                ForEach([SwitchboardTab.quotaGuard, .registration, .diagnostics]) { tab in
+                    SidebarItem(tab: tab, isSelected: selection == tab) { selection = tab }
+                }
+            }
+            .padding(.horizontal, 8)
+
+            Spacer()
+
+            // 底部：运行状态
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(store.state.settings.isAutoRotateEnabled ? Color.green : Color.secondary.opacity(0.5))
+                        .frame(width: 7, height: 7)
+                    Text(store.state.settings.isAutoRotateEnabled ? "App 内守护运行中" : "App 内守护未开")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                }
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(QuotaGuardLaunchAgent.isLoaded ? Color.green : Color.orange)
+                        .frame(width: 7, height: 7)
+                    Text(QuotaGuardLaunchAgent.isLoaded ? "开机守护运行中" : "开机守护未运行")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                }
+                Text("v\(AppVersion.short) · build \(AppVersion.build)")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        .frame(width: 190)
+        .background(Color(nsColor: .underPageBackgroundColor))
+    }
+
+    private func sectionLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
+            .textCase(.uppercase)
+            .padding(.horizontal, 18)
+            .padding(.top, 12)
+            .padding(.bottom, 5)
+    }
+
+    // MARK: 内容区
+
+    @ViewBuilder
+    private var content: some View {
+        switch selection {
+        case .overview:
+            OverviewTabView(selectedAccountID: $selectedAccountID)
+        case .membership:
+            MembershipTabView(selectedAccountID: $selectedAccountID)
+        case .pool:
+            PoolTabView(selectedAccountID: $selectedAccountID)
+        case .quotaGuard:
+            QuotaGuardTabView()
+        case .registration:
+            RegistrationTabView(apiKey: $apiKey, selectedAccountID: $selectedAccountID)
+        case .diagnostics:
+            DiagnosticsTabView()
+        }
     }
 }
 
-// MARK: - 常驻状态带
+// MARK: - 顶部常驻状态带
 
-/// 无论切到哪个 tab 都显示的三件事：本周额度、当前隐患、一键换号。
 private struct GlobalStatusBar: View {
     @EnvironmentObject private var store: SwitchboardStore
     @Binding var selectedAccountID: UUID?
 
+    private var current: Account? { store.currentAccount }
+
+    private var remaining: Int? {
+        store.liveRemainingCharacters ?? current?.remainingCharacters
+    }
+
+    private var limit: Int? {
+        store.lastQuotaMonthlyLimit ?? current?.effectiveMonthlyLimit
+    }
+
     var body: some View {
-        HStack(alignment: .center, spacing: 16) {
-            Image(systemName: "switch.2")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(.white)
-                .frame(width: 30, height: 30)
-                .background(Color.accentColor.gradient)
-                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Typeless Switchboard")
-                    .font(.headline)
-                // v2.5.3：v2 改 5-tab 后丢掉了这句副标题，这里补回，保留产品身份识别。
-                Text("MoeMail 注册与账号切换")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+        HStack(spacing: 14) {
+            // 当前账号身份：会员 vs 免费
+            Button {
+                NotificationCenter.default.post(name: .switchboardJumpToMembership, object: nil)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: (current?.isProTrialActive ?? false) ? "crown.fill" : "person.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle((current?.isProTrialActive ?? false) ? Color.white : Color.secondary)
+                        .frame(width: 26, height: 26)
+                        .background((current?.isProTrialActive ?? false) ? Color.purple : Color.primary.opacity(0.08))
+                        .clipShape(Circle())
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(current?.isProTrialActive == true ? "Pro 会员号" : "免费号")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle((current?.isProTrialActive ?? false) ? Color.purple : Color.secondary)
+                        Text(current?.email ?? "未登录")
+                            .font(.system(size: 12, weight: .medium))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .frame(maxWidth: 180, alignment: .leading)
+                    }
+                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .help("当前 Typeless 登录账号；点击查看会员页")
 
-            Divider()
-                .frame(height: 22)
+            Divider().frame(height: 26)
 
-            QuotaSummaryView()
+            // 额度
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text("本周剩余")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                    Text(remaining.map { "\($0)" } ?? "—")
+                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(remainingColor)
+                    if let limit, limit > 0 {
+                        Text("/ \(limit)")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                    }
+                    if let source = store.lastQuotaSource, store.lastQuotaSyncFresh {
+                        Text(source.displayName)
+                            .font(.system(size: 9))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if let remaining, let limit, limit > 0 {
+                    QuotaBar(
+                        progress: Double(remaining) / Double(limit),
+                        tint: remainingColor,
+                        height: 4
+                    )
+                    .frame(width: 150)
+                }
+            }
 
             Spacer(minLength: 8)
 
-            // v2.5.4：Typeless 桌面端引导未完成时给一个显眼的一键修复入口。
-            // Typeless 2.4.0 起换号后可能重新弹新手引导，这个入口不依赖换号流程。
             if store.desktopOnboardingNeedsPatch {
                 Button {
                     Task { _ = await store.skipTypelessDesktopOnboardingNow() }
                 } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "forward.end.circle.fill")
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("Typeless 新手引导未完成")
-                                .font(.caption.weight(.semibold))
-                            Text("点此跳过（会重启 Typeless）")
-                                .font(.caption2)
-                        }
-                    }
-                    .foregroundStyle(.purple)
+                    Label("跳过引导", systemImage: "forward.end.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.purple)
                 }
                 .buttonStyle(.plain)
-                .help("跳过 Typeless 桌面端新手引导：退出 Typeless → 写入完成标记 → 重新打开")
+                .help("Typeless 新手引导未完成，点此跳过（会重启 Typeless）")
             }
 
             if store.diagnostics.contains(where: { $0.level == .error }) {
-                // v2.2.0 只留了一个图标 + help 提示，用户看不到「去哪修」。
-                // v2.5.3：把这句找回并做成可点的，直接跳到自检 tab。
                 Button {
                     NotificationCenter.default.post(name: .switchboardJumpToDiagnostics, object: nil)
                 } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("环境依赖或权限缺失")
-                                .font(.caption.weight(.semibold))
-                            Text("部分功能受限，点此运行一键自检")
-                                .font(.caption2)
-                        }
-                    }
-                    .foregroundStyle(.orange)
+                    Label("自检", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
                 }
                 .buttonStyle(.plain)
-                .help("部分功能受限，点此跳到「自检排障」运行一键自检")
+                .help("部分功能受限，点此运行一键自检")
             }
 
             if store.isSyncingSession {
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.small)
-                    Text("同步官方 App 登录与额度中...")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                ProgressView().controlSize(.small)
             }
 
             Button {
                 Task { await store.runQuotaGuardOnceFromUI() }
             } label: {
-                Label("立刻巡检一次", systemImage: "arrow.clockwise")
+                Label("立即巡检", systemImage: "arrow.clockwise")
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -180,7 +302,7 @@ private struct GlobalStatusBar: View {
                     )
                 }
             } label: {
-                Label(store.isSwitchBusy ? "换号进行中…" : "智能换号", systemImage: "bolt.horizontal.circle.fill")
+                Label(store.isSwitchBusy ? "换号中…" : "换会员号", systemImage: "bolt.horizontal.circle.fill")
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
@@ -188,7 +310,15 @@ private struct GlobalStatusBar: View {
             .disabled(store.isSwitchBusy)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(Color(nsColor: .underPageBackgroundColor))
+        .padding(.vertical, 9)
+        .background(Color(nsColor: .controlBackgroundColor))
+    }
+
+    private var remainingColor: Color {
+        guard let remaining else { return .secondary }
+        let threshold = SmartSwitchPolicy.normalizeThreshold(store.state.settings.autoRotateRemainingThreshold)
+        if remaining <= 0 { return .red }
+        if remaining < threshold { return .orange }
+        return .green
     }
 }

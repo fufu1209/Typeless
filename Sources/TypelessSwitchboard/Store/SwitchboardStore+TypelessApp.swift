@@ -72,7 +72,17 @@ extension SwitchboardStore {
     }
 
     func typelessUserDataDir() -> URL {
-        firstExistingAppSupportPath(["Typeless.exe", "Typeless"])
+        // v4.0.0：历史上残留过一个空的 `Typeless.exe` 目录，旧的「第一个存在即用」会选到它，
+        // 导致登录态检查 / 用户数据读取全部落空。这里优先选**真正含数据文件**的目录。
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let candidates = ["Typeless.exe", "Typeless"].map { appSupport.appendingPathComponent($0) }
+        let markers = ["user-data.json", "app-storage.json"]
+        if let withData = candidates.first(where: { dir in
+            markers.contains { FileManager.default.fileExists(atPath: dir.appendingPathComponent($0).path) }
+        }) {
+            return withData
+        }
+        return candidates.first { FileManager.default.fileExists(atPath: $0.path) } ?? candidates[0]
     }
 
     func typelessDeviceCacheDir() -> URL {

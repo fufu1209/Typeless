@@ -18,6 +18,37 @@ final class SwitchboardAppDelegate: NSObject, NSApplicationDelegate, ObservableO
         // 允许关主窗后进程仍在，靠菜单栏保活。
         NSApp.setActivationPolicy(.regular)
         installWakeObserverIfNeeded()
+        // v4.0.0：窗口 frame 可能落在屏幕外（实测见过 {19033, 1280}），启动后兜底拉回。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            self?.ensureMainWindowsOnScreen()
+        }
+    }
+
+    /// v4.0.0：窗口完全落在所有屏幕之外 / 小到不可用时，拉回主屏并居中。
+    private func ensureMainWindowsOnScreen() {
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return }
+        for window in NSApp.windows where window.canBecomeMain {
+            let frame = window.frame
+            let visibleSomewhere = screens.contains { $0.visibleFrame.intersects(frame) }
+            let tooSmall = frame.width < 400 || frame.height < 300
+            guard !visibleSomewhere || tooSmall else { continue }
+            let screen = NSScreen.main ?? screens[0]
+            let visible = screen.visibleFrame
+            let size = NSSize(
+                width: min(max(frame.width, 1280), visible.width),
+                height: min(max(frame.height, 820), visible.height)
+            )
+            window.setFrame(
+                NSRect(
+                    x: visible.midX - size.width / 2,
+                    y: visible.midY - size.height / 2,
+                    width: size.width,
+                    height: size.height
+                ),
+                display: true
+            )
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -98,6 +129,7 @@ final class SwitchboardAppDelegate: NSObject, NSApplicationDelegate, ObservableO
     }
 
     @objc private func handleSystemDidWake() {
+        ensureMainWindowsOnScreen()
         store?.resumeRotateMonitorAfterWakeOrManualKick()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             self?.refreshStatusItemTitle()
@@ -190,6 +222,7 @@ final class SwitchboardAppDelegate: NSObject, NSApplicationDelegate, ObservableO
     @objc private func showMainWindow() {
         NSApp.activate(ignoringOtherApps: true)
         if let window = NSApp.windows.first(where: { $0.canBecomeMain }) {
+            ensureMainWindowsOnScreen()
             window.makeKeyAndOrderFront(nil)
         } else {
             // 若窗口已被关，发通知让系统重建（SwiftUI WindowGroup 会在 activate 时恢复）。

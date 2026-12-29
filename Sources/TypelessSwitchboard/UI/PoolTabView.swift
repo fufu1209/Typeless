@@ -31,7 +31,7 @@ struct PoolTabView: View {
             VStack(alignment: .leading, spacing: 14) {
                 TabHeading(
                     title: SwitchboardTab.pool.title,
-                    subtitle: SwitchboardTab.pool.subtitle,
+                    subtitle: "免费号（2000 字/周）与已过期会员；会员号在「会员」页单独管理。",
                     symbolName: SwitchboardTab.pool.symbolName
                 )
 
@@ -59,6 +59,7 @@ struct PoolTabView: View {
         ) {
             TextField("搜索账号、邮箱或域名", text: $searchText)
                 .textFieldStyle(.roundedBorder)
+                .onAppear { searchText = "" }
 
             Picker("筛选", selection: $listFilter) {
                 ForEach(AccountListFilter.allCases) { filter in
@@ -100,7 +101,7 @@ struct PoolTabView: View {
     }
 
     private var listFootnote: String {
-        "共 \(store.state.accounts.count) 个账号，当前筛选显示 \(filteredAccounts.count) 个。"
+        "号池共 \(store.poolAccounts.count) 个免费号（会员号在「会员」页），当前筛选显示 \(filteredAccounts.count) 个。"
     }
 
     // MARK: 右：选中账号详情
@@ -152,7 +153,8 @@ struct PoolTabView: View {
 
     private var filteredAccounts: [Account] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return store.state.accounts.filter { account in
+        // v4.0.0：号池 = 免费档（从未试用 / 试用已过期）。仍在试用期的会员号只出现在「会员」页。
+        return store.poolAccounts.filter { account in
             let matchesFilter: Bool
             switch listFilter {
             case .all:

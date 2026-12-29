@@ -163,9 +163,17 @@ extension SwitchboardStore {
         guard FileManager.default.fileExists(atPath: userData.path) else { return false }
         guard let data = try? Data(contentsOf: typelessStorageURL()),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let projected = object["userData"] as? String
+              let projected = object["userData"]
         else { return false }
-        return !projected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        // Typeless 2.18.0 起 userData 从字符串变成了结构化字典（含 email / roles 等），
+        // 旧代码只认字符串，会把已登录状态误判成「未登录」。
+        if let text = projected as? String {
+            return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        if let dict = projected as? [String: Any] {
+            return !dict.isEmpty
+        }
+        return false
     }
 
     /// 恢复桌面登录态（v2.9.0）。

@@ -408,6 +408,7 @@ struct TypelessSwitchboardApp: App {
                     appDelegate.bind(store: store)
                 }
         }
+        .defaultSize(width: 1280, height: 820)
         .windowStyle(.titleBar)
         .windowToolbarStyle(.unified(showsTitle: false))
         .commands {

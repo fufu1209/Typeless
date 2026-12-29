@@ -64,7 +64,7 @@ struct EgressTabView: View {
         SettingsCard(
             title: "代理订阅（节点来源）",
             symbolName: "link",
-            footnote: "在下面粘贴 Clash 订阅链接并点「保存并更新订阅」。会自动拉取节点；在线失败时优先用 FlClash 本地订阅缓存，仍失败则退回 FlClash 当前配置。更新后会做节点延迟测速，并把健康节点随机分配给活跃账号（每号不重复）。"
+            footnote: "只需要保存订阅链接，其它全自动：拉取 → 节点延迟测速 → 活跃账号随机分配健康节点 → 开机守护每分钟巡检生效。在线失败时自动改用同 token 的同步域名/本地订阅缓存，仍失败才退回 FlClash 当前配置。"
         ) {
             TextField("https://…/api/v1/client/subscribe?token=…（留空则使用 FlClash 当前配置）", text: $subscriptionText)
                 .textFieldStyle(.roundedBorder)

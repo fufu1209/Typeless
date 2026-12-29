@@ -5,7 +5,7 @@
 [![Platform](https://img.shields.io/badge/macOS-13%2B-blue.svg)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6.0-orange.svg)](https://swift.org)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-4.2.2-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-4.3.0-blue.svg)](CHANGELOG.md)
 
 > 🌍 [English README](README.en.md)
 
@@ -49,6 +49,8 @@ v4.0.0 起改为**侧边栏 + 6 页**：总览 / 会员 / 号池 / 额度守护 
 ## 快速开始
 
 **前置条件**：macOS 13+，Xcode 命令行工具（提供 Swift 6），一个域名。
+可选：`brew install mihomo`（启用每号独立出口；订阅在 App「独立出口」页填入即可）。
+换电脑/新 Mac 部署见 [docs/PORTABLE-SETUP.md](docs/PORTABLE-SETUP.md)。
 
 ```bash
 # 1. 克隆并构建安装，产物落在 /Applications/TypelessSwitchboard.app
@@ -98,7 +100,7 @@ open /Applications/TypelessSwitchboard.app
 
 ## 更新记录
 
-**当前版本 v4.2.2**（2026-12-29）。完整记录见 [CHANGELOG.md](CHANGELOG.md)。
+**当前版本 v4.3.0**（2026-12-29）。完整记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 最近的主要变化：**界面与信息架构大改版**（v4.0.0 —— 侧边栏 + 6 页：总览 / 会员 / 号池 / 额度守护 / 注册与邮箱 / 自检排障；「会员是会员，号池是号池」，会员页只放 3 天 Pro 试用号，号池页只放免费号；全新卡片设计系统与顶部状态带）、
 **3 天 Pro 试用轮换管线**（v3.0.0 —— 新号 = 3 天 Pro（23333 字/周），

@@ -196,6 +196,8 @@ extension SwitchboardStore {
     // MARK: 订阅拉取（v4.2.0）
 
     struct EgressSubscriptionMeta: Codable {
+        /// v4.3.0：缓存归属的订阅 URL；换订阅/清空时不能误用旧缓存。
+        var url: String?
         var lastAttemptAt: Date?
         var lastSuccessAt: Date?
         var lastError: String?
@@ -295,6 +297,11 @@ extension SwitchboardStore {
         let url = state.settings.egressSubscriptionURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !url.isEmpty else { return false }
         var meta = egressSubscriptionMeta()
+        if meta.url != url {
+            // 订阅换了：旧缓存必须作废，避免在线失败时悄悄使用上一个订阅的节点。
+            try? FileManager.default.removeItem(at: egressSubscriptionCacheURL)
+            meta = EgressSubscriptionMeta(url: url, lastAttemptAt: nil, lastSuccessAt: nil, lastError: nil, source: nil, nodeCount: nil)
+        }
         if !force, let last = meta.lastAttemptAt, Date().timeIntervalSince(last) < 1800,
            FileManager.default.fileExists(atPath: egressSubscriptionCacheURL.path) {
             return true
@@ -357,6 +364,9 @@ extension SwitchboardStore {
         let url = state.settings.egressSubscriptionURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if url.isEmpty { return ("FlClash 当前配置", nil, nil, egressPortEntries().count) }
         let meta = egressSubscriptionMeta()
+        guard meta.url == url else {
+            return ("尚未更新订阅（仍在使用 FlClash 当前配置）", nil, nil, egressPortEntries().count)
+        }
         return (meta.source ?? "订阅", meta.lastSuccessAt ?? meta.lastAttemptAt, meta.lastError, meta.nodeCount ?? egressPortEntries().count)
     }
 
@@ -486,7 +496,10 @@ extension SwitchboardStore {
         if !subURL.isEmpty {
             await refreshEgressSubscription(force: force)
         }
-        let useCache = !subURL.isEmpty && FileManager.default.fileExists(atPath: egressSubscriptionCacheURL.path)
+        let subMeta = egressSubscriptionMeta()
+        let useCache = !subURL.isEmpty
+            && subMeta.url == subURL
+            && FileManager.default.fileExists(atPath: egressSubscriptionCacheURL.path)
         let sourceURL = useCache ? egressSubscriptionCacheURL : egressSourceConfigURL()
         guard let text = try? String(contentsOf: sourceURL, encoding: .utf8),
               let parsed = parseEgressProxyConfig(text) else {

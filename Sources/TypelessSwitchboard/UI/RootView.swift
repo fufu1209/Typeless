@@ -114,23 +114,30 @@ struct RootView: View {
 
             Spacer()
 
-            // 底部：运行状态
+            // 底部：运行状态（v4.3.0：以「守护是否真的在跑」为准，不再让用户以为没开）
             VStack(alignment: .leading, spacing: 6) {
+                let agentLoaded = QuotaGuardLaunchAgent.isLoaded
+                let inAppLoop = store.state.settings.isAutoRotateEnabled
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(store.state.settings.isAutoRotateEnabled ? Color.green : Color.secondary.opacity(0.5))
+                        .fill((agentLoaded || inAppLoop) ? Color.green : Color.orange)
                         .frame(width: 7, height: 7)
-                    Text(store.state.settings.isAutoRotateEnabled ? "App 内守护运行中" : "App 内守护未开")
+                    Text(agentLoaded
+                         ? "额度守护运行中（每分钟）"
+                         : (inAppLoop ? "额度守护运行中（App 内）" : "额度守护未开启"))
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(QuotaGuardLaunchAgent.isLoaded ? Color.green : Color.orange)
+                        .fill(Color.secondary.opacity(0.4))
                         .frame(width: 7, height: 7)
-                    Text(QuotaGuardLaunchAgent.isLoaded ? "开机守护运行中" : "开机守护未运行")
+                    Text(agentLoaded
+                         ? (inAppLoop ? "App 内循环也开着" : "App 内循环由开机守护接管")
+                         : "建议到「额度守护」页安装开机守护")
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
+                        .lineLimit(2)
                 }
                 Text("v\(AppVersion.short) · build \(AppVersion.build)")
                     .font(.system(size: 10))

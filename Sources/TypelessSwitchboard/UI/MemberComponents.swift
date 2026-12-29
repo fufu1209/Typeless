@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import TypelessSwitchboardCore
 
 // MARK: - v4.0.0 会员相关组件（总览页 + 会员页共用）
@@ -28,6 +29,7 @@ struct MemberHeroCard: View {
     @EnvironmentObject private var store: SwitchboardStore
     @Binding var selectedAccountID: UUID?
     var compact: Bool = false
+    @State private var showDetail = false
 
     private var account: Account? { store.currentAccount }
 
@@ -107,6 +109,17 @@ struct MemberHeroCard: View {
                 .font(.system(size: 10))
                 .foregroundStyle(.white.opacity(0.78))
                 .lineLimit(1)
+
+                // v4.3.0：把「什么时候会自动切 / 自动备号」直接写出来。
+                if isTrial, let end = account.trialEndsAt {
+                    HStack(spacing: 6) {
+                        Image(systemName: "clock.arrow.circlepath")
+                        Text("预计自动切换 \(TrialFormat.clock(end.addingTimeInterval(-2 * 3600))) · 自动备号 \(TrialFormat.clock(end.addingTimeInterval(-6 * 3600)))")
+                    }
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.70))
+                    .lineLimit(1)
+                }
             } else {
                 Text("Typeless 当前未登录")
                     .font(.system(size: compact ? 18 : 22, weight: .bold))
@@ -164,9 +177,9 @@ struct MemberHeroCard: View {
                 }
 
                 Button {
-                    NotificationCenter.default.post(name: .switchboardJumpToMembership, object: nil)
+                    showDetail = true
                 } label: {
-                    Label("会员详情", systemImage: "arrow.up.right")
+                    Label("会员详情", systemImage: "info.circle")
                         .font(.system(size: 12, weight: .medium))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
@@ -189,7 +202,139 @@ struct MemberHeroCard: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .shadow(color: (isTrial ? Color.purple : Color.black).opacity(0.18), radius: 14, x: 0, y: 6)
+        .sheet(isPresented: $showDetail) {
+            MemberDetailSheet().environmentObject(store)
+        }
     }
 
     private var isTrial: Bool { account?.isProTrialActive ?? false }
+}
+
+/// v4.3.0：真正的「会员详情」—— 当前会员号的身份、试用、额度、会话、独立出口与自动安排。
+struct MemberDetailSheet: View {
+    @EnvironmentObject private var store: SwitchboardStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var isTestingEgress = false
+
+    private var account: Account? { store.currentAccount }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "crown.fill")
+                    .foregroundStyle(.purple)
+                Text("会员详情")
+                    .font(.title3.weight(.bold))
+                Spacer()
+                Button("完成") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            Divider()
+
+            if let account {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        SettingsCard(title: account.isProTrialActive ? "Pro 试用会员号" : "免费号", symbolName: "person.crop.circle") {
+                            InfoLine(label: "邮箱", value: account.email, color: .primary)
+                            InfoLine(label: "账号 ID", value: account.id.uuidString, color: .secondary)
+                            InfoLine(label: "注册时间", value: Self.fullClock(account.createdAt), color: .secondary)
+                            if let end = account.trialEndsAt {
+                                InfoLine(
+                                    label: "试用到期",
+                                    value: "\(TrialFormat.clock(end))（\(TrialFormat.remainingText(until: end))）",
+                                    color: account.isProTrialActive ? .purple : .secondary
+                                )
+                            }
+                            InfoLine(
+                                label: "本周额度",
+                                value: "已用 \(account.usedCharacters) / \(account.effectiveMonthlyLimit)，剩余 \(account.remainingCharacters)",
+                                color: .primary
+                            )
+                            InfoLine(label: "账号状态", value: account.status.title, color: .secondary)
+                            InfoLine(
+                                label: "登录会话",
+                                value: account.isSilentlySwitchable ? "有静默会话缓存（可无感切换）" : "无静默会话缓存",
+                                color: account.isSilentlySwitchable ? .green : .orange
+                            )
+                        }
+
+                        SettingsCard(title: "独立出口（浏览器链路）", symbolName: "lock.shield.fill") {
+                            if let node = account.egressNode, let entry = store.egressEntry(forNode: node) {
+                                InfoLine(label: "出口节点", value: node, color: .primary)
+                                InfoLine(label: "本地端口", value: "127.0.0.1:\(entry.port)", color: .secondary)
+                            } else {
+                                InfoLine(label: "出口节点", value: "未分配（到「独立出口」页保存订阅）", color: .orange)
+                            }
+                            InfoLine(label: "实测出口 IP", value: account.egressIPSample ?? "未检测", color: account.egressIPSample == nil ? .secondary : .green)
+                            Button {
+                                isTestingEgress = true
+                                Task {
+                                    _ = await store.ensureEgressProxyRunning()
+                                    _ = await store.testEgressIP(accountID: account.id)
+                                    isTestingEgress = false
+                                }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if isTestingEgress { ProgressView().controlSize(.small) }
+                                    Label("检测出口 IP", systemImage: "globe")
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(isTestingEgress)
+                        }
+
+                        SettingsCard(title: "自动安排", symbolName: "clock.arrow.circlepath") {
+                            if account.isProTrialActive, let end = account.trialEndsAt {
+                                InfoLine(label: "预计自动切换", value: TrialFormat.clock(end.addingTimeInterval(-2 * 3600)), color: .secondary)
+                                InfoLine(label: "预计自动备号", value: TrialFormat.clock(end.addingTimeInterval(-6 * 3600)), color: .secondary)
+                                InfoLine(
+                                    label: "额度阈值",
+                                    value: "本周剩余 ≤ \(SmartSwitchPolicy.normalizeThreshold(store.state.settings.autoRotateRemainingThreshold)) 字 → 提前换号",
+                                    color: .secondary
+                                )
+                            } else {
+                                NoteLine(text: "当前不是 Pro 试用号：有可用会员号时会自动切过去；额度低于阈值也会自动切到可用号。", lineLimit: 2)
+                            }
+                        }
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(account.email, forType: .string)
+                        store.statusMessage = "已复制会员邮箱"
+                    } label: {
+                        Label("复制邮箱", systemImage: "doc.on.doc")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    Button {
+                        Task { await store.runQuotaGuardOnceFromUI() }
+                    } label: {
+                        Label("立即同步额度", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    Spacer()
+                    Button("完成") { dismiss() }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                }
+            } else {
+                NoteLine(text: "当前没有检测到正在使用的 Typeless 账号。", lineLimit: 2)
+                Spacer()
+            }
+        }
+        .padding(20)
+        .frame(width: 560, height: 640)
+    }
+
+    private static func fullClock(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "yyyy年M月d日 HH:mm"
+        return formatter.string(from: date)
+    }
 }

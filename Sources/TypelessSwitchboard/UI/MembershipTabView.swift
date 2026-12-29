@@ -161,12 +161,12 @@ struct MembershipTabView: View {
 
     private var rotationRulesCard: some View {
         SettingsCard(title: "轮换规则", symbolName: "arrow.triangle.2.circlepath") {
-            ruleRow(1, "用会员号", "3 天 Pro 试用，23333 字/周")
-            ruleRow(2, "到期换新", "到期前 2 小时自动切到新的会员号；额度 < 阈值也会提前换")
-            ruleRow(3, "旧号留用", "试用结束自动回落 2000 字/周，留在号池里继续轮换")
+            ruleRow(1, "用会员号", "3 天 Pro 试用 = 注册起 72 小时，23333 字/周")
+            ruleRow(2, "到期换新", "到期前 2 小时自动切到到期最晚的新会员号；本周剩余 ≤ 阈值（默认 200 字）也会提前换")
+            ruleRow(3, "旧号留用", "试用结束自动回落 2000 字/周，留在号池里继续轮换（不删除）")
             Divider()
             NoteLine(
-                text: "备用会员号只在当前会员到期前 6 小时、或额度将尽时注册 —— 3 天试用从注册时开始算，备太早会白白过期。",
+                text: "当前会员到期前 6 小时会自动在后台注册新的会员备用号（不重启 Typeless、不切当前账号）；如果额度先用完，也会立刻补一个会员备用号并切换。",
                 lineLimit: 4
             )
         }

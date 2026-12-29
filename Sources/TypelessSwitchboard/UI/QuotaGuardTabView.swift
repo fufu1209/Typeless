@@ -296,6 +296,9 @@ struct QuotaGuardTabView: View {
             if let repaired = store.state.lastCDPBridgeRepairAt {
                 InfoLine(label: "最近自动修桥", value: Self.relativeAge(repaired), color: .secondary)
             }
+            ForEach(store.trialRotationSummaryLines(), id: \.self) { line in
+                NoteLine(text: line, color: .secondary, lineLimit: 2)
+            }
 
             HStack(spacing: 8) {
                 Button {

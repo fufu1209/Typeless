@@ -200,6 +200,9 @@ enum TypelessSwitchboardMain {
 
             let summary = store.switchHistorySummary(days: 7)
             lines.append("switches(7d): total=\(summary.total) ok=\(summary.succeeded) failed=\(summary.failed) median=\(String(format: "%.1f", summary.medianSeconds))s")
+            for line in store.trialRotationSummaryLines(currentEmail: liveSnapshot?.email) {
+                lines.append("trial: \(line)")
+            }
             print(lines.joined(separator: "\n"))
             exit(0)
         }

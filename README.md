@@ -5,7 +5,7 @@
 [![Platform](https://img.shields.io/badge/macOS-13%2B-blue.svg)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6.0-orange.svg)](https://swift.org)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-3.0.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.0.1-blue.svg)](CHANGELOG.md)
 
 > 🌍 [English README](README.en.md)
 
@@ -99,7 +99,7 @@ open /Applications/TypelessSwitchboard.app
 
 ## 更新记录
 
-**当前版本 v3.0.0**（2026-12-29）。完整记录见 [CHANGELOG.md](CHANGELOG.md)。
+**当前版本 v3.0.1**（2026-12-29）。完整记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 最近的主要变化：**3 天 Pro 试用轮换管线**（v3.0.0 —— 新号 = 3 天 Pro（23333 字/周），
 到期前 2 小时自动切到新的试用备用号；备用号在到期前 6 小时才注册，避免两个试用号

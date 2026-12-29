@@ -17,9 +17,9 @@ import Foundation
 
 public enum AppVersion {
     /// 对外版本号（CFBundleShortVersionString）。
-    public static let short = "3.0.0"
+    public static let short = "3.0.1"
     /// 构建号（CFBundleVersion），每次打包递增。
-    public static let build = "31"
+    public static let build = "32"
 
     /// 完整版本串，例如 "2.5.6 (9)"。日志与配置包用这个。
     public static var full: String {

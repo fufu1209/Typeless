@@ -383,6 +383,64 @@ extension SwitchboardStore {
         return resultID
     }
 
+    /// v3.0.1：给 UI / `--health` 用的试用轮换摘要（只读）。
+    ///
+    /// 把用户最关心的两行说清楚：「当前用的是不是会员号、几点到期」、
+    /// 「下一个会员备用号备好了没有」。
+    func trialRotationSummaryLines(currentEmail: String? = nil) -> [String] {
+        let now = Date()
+        let accounts = state.accounts
+        let email = (currentEmail ?? liveAccountEmail).trimmingCharacters(in: .whitespacesAndNewlines)
+        let current = email.isEmpty
+            ? nil
+            : accounts.first { $0.email.lowercased() == email.lowercased() }
+        let currentTrialEnd = current?.trialEndsAt.flatMap { $0 > now ? $0 : nil }
+
+        var lines: [String] = []
+        if let current {
+            if let end = currentTrialEnd {
+                let hours = max(1, Int(ceil(end.timeIntervalSince(now) / 3600)))
+                lines.append("当前会员号：\(current.email) · Pro 试用剩 \(hours) 小时（\(Self.shortDate(end)) 到期）")
+            } else {
+                lines.append("当前：\(current.email) · 免费档（2000 字/周，有会员号时会自动切）")
+            }
+        } else {
+            lines.append("当前账号未知")
+        }
+
+        // 与补热备的判定保持一致：试用到期切换要求备用号比当前晚 1 小时以上到期；
+        // 免费档/按量切换只要有 2 小时以上试用期即可。
+        let spares = accounts.filter { account in
+            guard account.id != current?.id,
+                  account.isUsable,
+                  account.isSilentlySwitchable,
+                  account.remainingCharacters > 0,
+                  let end = account.trialEndsAt, end > now else { return false }
+            if let currentTrialEnd {
+                return end > currentTrialEnd.addingTimeInterval(SmartSwitchPolicy.trialSpareFreshMarginSeconds)
+            }
+            return end > now.addingTimeInterval(7200)
+        }.sorted {
+            ($0.trialEndsAt ?? .distantPast) > ($1.trialEndsAt ?? .distantPast)
+        }
+        if let spare = spares.first, let end = spare.trialEndsAt {
+            let hours = max(1, Int(ceil(end.timeIntervalSince(now) / 3600)))
+            lines.append("会员备用号：\(spare.email) · 剩余 \(hours) 小时（\(Self.shortDate(end)) 到期）")
+        } else if let currentTrialEnd {
+            lines.append("会员备用号：暂无新鲜备用号（当前试用到期前 6 小时自动注册）")
+        } else {
+            lines.append("会员备用号：暂无（额度用尽或临近到期时自动注册）")
+        }
+        return lines
+    }
+
+    nonisolated static func shortDate(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "M月d日 HH:mm"
+        return formatter.string(from: date)
+    }
+
     /// 把补热备丢到后台（v2.9.0）。
     ///
     /// 巡检只需要「读额度 + 决定是否换号」，注册是分钟级的慢操作。
@@ -424,18 +482,37 @@ extension SwitchboardStore {
         let now = Date()
         let currentAccount = activeID.flatMap { accountIndex(id: $0) }.map { state.accounts[$0] }
         let currentTrialEnd = currentAccount?.trialEndsAt
-        if let currentTrialEnd, currentTrialEnd > now,
-           currentTrialEnd.timeIntervalSince(now) > SmartSwitchPolicy.trialProvisionLeadSeconds {
-            // 当前试用还有很久，不急着备号。
-            return
-        }
-        let baseline = currentTrialEnd.flatMap { $0 > now ? $0 : nil } ?? now
-        let freshTrialSpares = candidates.filter { candidate in
-            guard candidate.isTrialActive(now: now), candidate.hasSilentSessionPayload,
+        let threshold = SmartSwitchPolicy.normalizeThreshold(state.settings.autoRotateRemainingThreshold)
+        let currentRemaining = liveRemainingCharacters ?? currentAccount?.remainingCharacters ?? Int.max
+        let quotaLow = currentRemaining <= threshold
+        let currentTrialActive = (currentTrialEnd ?? .distantPast) > now
+        let currentTrialRemaining = currentTrialActive
+            ? (currentTrialEnd ?? now).timeIntervalSince(now)
+            : 0
+
+        // 什么时候需要补会员备用号：
+        //   * 当前不是试用号（免费档，赶紧备一个会员号）；
+        //   * 当前额度快用完（不管试用还剩几天 —— 按量换号）；
+        //   * 当前试用快到期（剩余 6 小时内）。
+        let needsProvisionWindow = !currentTrialActive
+            || quotaLow
+            || currentTrialRemaining <= SmartSwitchPolicy.trialProvisionLeadSeconds
+        guard needsProvisionWindow else { return }
+
+        // 已经有一个「随时能顶上的会员号」就不用再注册：
+        //   - 按量/免费档切换：只要还有 2 小时以上试用期即可；
+        //   - 试用到期切换：必须比当前号晚 1 小时以上到期（避免切过去马上也到期）。
+        let eligibleTrialSpares = candidates.filter { candidate in
+            guard candidate.isTrialActive(now: now),
+                  candidate.hasSilentSessionPayload,
                   let end = candidate.trialEndsAt else { return false }
-            return end > baseline.addingTimeInterval(SmartSwitchPolicy.trialSpareFreshMarginSeconds)
+            if quotaLow || !currentTrialActive {
+                return end > now.addingTimeInterval(7200)
+            }
+            guard let currentTrialEnd else { return end > now.addingTimeInterval(7200) }
+            return end > currentTrialEnd.addingTimeInterval(SmartSwitchPolicy.trialSpareFreshMarginSeconds)
         }
-        guard freshTrialSpares.count < target else { return }
+        guard eligibleTrialSpares.count < target else { return }
 
         autoRotateMonitorStatus = "守护中：补齐 3 天试用热备账号…"
         // 热备只走 Playwright 独立 profile，不碰桌面登录态。

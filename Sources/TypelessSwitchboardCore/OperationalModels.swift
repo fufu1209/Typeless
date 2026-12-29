@@ -476,6 +476,8 @@ public struct BrowserRegistrationAutomationInput: Codable, Equatable, Sendable {
     public var clearBrowserProfileBeforeRun: Bool
     public var passwordEnvironmentVariable: String?
     public var headless: Bool
+    /// v4.1.0：该账号专属的出口代理（如 socks5://127.0.0.1:18206），用于每号独立 IP 隔离。
+    public var proxyServer: String?
 
     public init(
         registrationURL: String,
@@ -488,7 +490,8 @@ public struct BrowserRegistrationAutomationInput: Codable, Equatable, Sendable {
         browserProfileDirectoryPath: String? = nil,
         clearBrowserProfileBeforeRun: Bool = false,
         passwordEnvironmentVariable: String? = nil,
-        headless: Bool = false
+        headless: Bool = false,
+        proxyServer: String? = nil
     ) {
         self.registrationURL = registrationURL
         self.email = email
@@ -501,6 +504,7 @@ public struct BrowserRegistrationAutomationInput: Codable, Equatable, Sendable {
         self.clearBrowserProfileBeforeRun = clearBrowserProfileBeforeRun
         self.passwordEnvironmentVariable = passwordEnvironmentVariable
         self.headless = headless
+        self.proxyServer = proxyServer
     }
 }
 
@@ -508,11 +512,14 @@ public struct BrowserSessionAutomationInput: Codable, Equatable, Sendable {
     public var targetURL: String
     public var browserProfileDirectoryPath: String
     public var headless: Bool
+    /// v4.1.0：该账号专属的出口代理。
+    public var proxyServer: String?
 
-    public init(targetURL: String, browserProfileDirectoryPath: String, headless: Bool = false) {
+    public init(targetURL: String, browserProfileDirectoryPath: String, headless: Bool = false, proxyServer: String? = nil) {
         self.targetURL = targetURL
         self.browserProfileDirectoryPath = browserProfileDirectoryPath
         self.headless = headless
+        self.proxyServer = proxyServer
     }
 }
 
@@ -529,12 +536,14 @@ public enum BrowserAutomationScriptBuilder {
 
         const targetURL = \(targetURL);
         const browserProfileDirectoryPath = \(browserProfileDirectoryPath);
+        const typelessProxyServer = \(jsString(input.proxyServer ?? ""));
         let typelessProtocolOpened = false;
 
         function typelessPlaywrightLaunchOptions(headless) {
           // v3.0.0：Playwright 自带 Chromium 的下载失败/被清理时，回落到系统安装的 Chrome。
           // 注册只需要一个浏览器引擎；系统 Chrome 的二进制永远在，不需要联网再下 150MB。
           const options = { headless: headless };
+          if (typelessProxyServer) options.proxy = { server: typelessProxyServer };
           try {
             const bundled = chromium.executablePath();
             if (!bundled || !fs.existsSync(bundled)) options.channel = 'chrome';
@@ -645,12 +654,15 @@ public enum BrowserAutomationScriptBuilder {
         const automationResultFilePath = \(automationResultFilePath);
         const browserProfileDirectoryPath = \(browserProfileDirectoryPath);
         const clearBrowserProfileBeforeRun = \(clearBrowserProfileBeforeRun);
+        const typelessProxyServer = \(jsString(input.proxyServer ?? ""));
         let detectedPreviousAccountEmail = '';
 
         function typelessPlaywrightLaunchOptions(headless) {
           // v3.0.0：Playwright 自带 Chromium 的下载失败/被清理时，回落到系统安装的 Chrome。
           // 注册只需要一个浏览器引擎；系统 Chrome 的二进制永远在，不需要联网再下 150MB。
           const options = { headless: headless };
+          // v4.1.0：每号独立出口 —— 该账号专属的本地代理端口（固定节点），注册流量不共享 IP。
+          if (typelessProxyServer) options.proxy = { server: typelessProxyServer };
           try {
             const bundled = chromium.executablePath();
             if (!bundled || !fs.existsSync(bundled)) options.channel = 'chrome';

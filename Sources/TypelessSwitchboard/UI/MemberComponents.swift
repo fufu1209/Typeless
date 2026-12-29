@@ -94,6 +94,19 @@ struct MemberHeroCard: View {
                     }
                     .frame(height: 6)
                 }
+
+                // v4.1.0：当前账号的独立出口（每号固定节点 / 本地端口 / 实测 IP）。
+                HStack(spacing: 6) {
+                    Image(systemName: "lock.shield.fill")
+                    if let node = account.egressNode {
+                        Text("浏览器出口：\(node)\(account.egressIPSample.map { " · IP \($0)" } ?? "")")
+                    } else {
+                        Text("浏览器出口：未分配（到「独立出口」页启动）")
+                    }
+                }
+                .font(.system(size: 10))
+                .foregroundStyle(.white.opacity(0.78))
+                .lineLimit(1)
             } else {
                 Text("Typeless 当前未登录")
                     .font(.system(size: compact ? 18 : 22, weight: .bold))

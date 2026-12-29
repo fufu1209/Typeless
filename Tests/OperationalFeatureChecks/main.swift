@@ -268,6 +268,36 @@ struct OperationalFeatureChecks {
         check(openSessionScript.contains("Open the desktop app"), "open-session script targets Typeless desktop handoff button")
         check(openSessionScript.contains("openExternalTypelessProtocolURL"), "open-session script can hand Typeless protocol URL to macOS")
         check(openSessionScript.contains("page.on('request'"), "open-session script listens for Typeless external protocol requests")
+
+        // v4.1.0：每号独立出口 —— 注册脚本 / 打开会话脚本都要注入账号专属的 proxy。
+        let proxyRegistrationInput = BrowserRegistrationAutomationInput(
+            registrationURL: "https://www.typeless.com/register",
+            email: "proxy@example.com",
+            username: "proxy_user",
+            password: fixtureAutomationPassword,
+            verificationCode: "482913",
+            browserProfileDirectoryPath: "/tmp/typeless-switchboard-profile",
+            passwordEnvironmentVariable: "TYPELESS_AUTOMATION_PASSWORD",
+            proxyServer: "socks5://127.0.0.1:18206"
+        )
+        let proxyRegistrationScript = BrowserAutomationScriptBuilder.makeRegistrationScript(input: proxyRegistrationInput)
+        check(proxyRegistrationScript.contains("socks5://127.0.0.1:18206"), "registration script embeds account egress proxy")
+        check(proxyRegistrationScript.contains("options.proxy = { server: typelessProxyServer }"), "registration launch options apply the proxy")
+        let proxyScriptURL = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("typeless-proxy-registration-check.js")
+        try proxyRegistrationScript.write(to: proxyScriptURL, atomically: true, encoding: .utf8)
+        let proxyNodeSyntax = runCommand("node", ["--check", proxyScriptURL.path])
+        check(proxyNodeSyntax.status == 0, "proxy registration script passes node --check: \(proxyNodeSyntax.output)")
+
+        let openProxySessionInput = BrowserSessionAutomationInput(
+            targetURL: "https://www.typeless.com/app",
+            browserProfileDirectoryPath: "/tmp/typeless-switchboard-profile",
+            headless: false,
+            proxyServer: "socks5://127.0.0.1:18207"
+        )
+        let openProxySessionScript = BrowserAutomationScriptBuilder.makeOpenSessionScript(input: openProxySessionInput)
+        check(openProxySessionScript.contains("socks5://127.0.0.1:18207"), "open-session script embeds account egress proxy")
+        check(openProxySessionScript.contains("options.proxy = { server: typelessProxyServer }"), "open-session launch options apply the proxy")
         check(openSessionScript.contains("typeless://"), "open-session script detects Typeless external protocol scheme")
         check(openSessionScript.contains("execFileSync('/usr/bin/open'"), "open-session script uses macOS open for Typeless desktop handoff")
         let openSessionSyntaxCheckURL = URL(fileURLWithPath: NSTemporaryDirectory())

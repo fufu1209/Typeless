@@ -103,6 +103,11 @@ struct Account: Identifiable, Codable, Equatable, Sendable {
     /// 不是账号真正的创建时间；只有我们自己注册成功的号才确知试用起点。
     /// 服务端回报 `week_word_usage_limit == 23333` 时也会回填/校正这个字段。
     var proTrialEndsAt: Date? = nil
+    /// v4.1.0：该账号绑定的独立出口节点名（来自出口层的节点表）。
+    /// 同一节点的本地端口固定，浏览器注册与桌面端启动都走它，实现每号独立 IP。
+    var egressNode: String? = nil
+    /// v4.1.0：最近一次实测的出口 IP（脱敏展示/核验用）。
+    var egressIPSample: String? = nil
 
     /// 实际周额度上限（考虑试用到期后的回落）。
     ///

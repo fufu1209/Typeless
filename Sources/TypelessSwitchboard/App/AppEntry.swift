@@ -71,6 +71,16 @@ enum TypelessSwitchboardMain {
         if CommandLine.arguments.contains("--health") {
             runStandaloneHealthAndExit()
         }
+        // v4.1.0：每号独立出口自检（确保出口层运行 + 给活跃账号分配节点 + 实测当前出口 IP）。
+        //   TypelessSwitchboard --egress-check [--force]
+        if CommandLine.arguments.contains("--egress-check") {
+            runStandaloneEgressCheckAndExit()
+        }
+        // v4.1.0：端到端验证无声热备注册（不切换桌面/Chrome 当前账号）。
+        //   TypelessSwitchboard --silent-register
+        if CommandLine.arguments.contains("--silent-register") {
+            runStandaloneSilentRegisterAndExit()
+        }
         // v2.9.0：把桌面端恢复到某个可用账号（默认挑剩余额度最多的可用会话）。
         //   TypelessSwitchboard --repair-login [--email x@y]
         if CommandLine.arguments.contains("--repair-login") {
@@ -203,6 +213,14 @@ enum TypelessSwitchboardMain {
             for line in store.trialRotationSummaryLines(currentEmail: liveSnapshot?.email) {
                 lines.append("trial: \(line)")
             }
+            let egressEntries = store.egressPortEntries()
+            let egressAssigned = accounts.filter { $0.egressNode != nil }.count
+            lines.append("egress: running=\(store.egressProcessAlive()) nodes=\(egressEntries.count) assigned=\(egressAssigned)/\(accounts.count)")
+            if let currentEmail = liveSnapshot?.email,
+               let current = accounts.first(where: { $0.email.lowercased() == currentEmail.lowercased() }) {
+                let proxy = store.egressProxyServer(for: current) ?? "-"
+                lines.append("egressCurrent: node=\(current.egressNode ?? "-") proxy=\(proxy) ip=\(current.egressIPSample ?? "-")")
+            }
             print(lines.joined(separator: "\n"))
             exit(0)
         }
@@ -332,6 +350,73 @@ enum TypelessSwitchboardMain {
             // 设置也一并生效，导入函数内部已 save()。
             exit(0)
         }
+    }
+
+    /// v4.1.0：独立出口自检。
+    @MainActor
+    private static func runStandaloneEgressCheckAndExit() -> Never {
+        let store = SwitchboardStore(runMode: .daemonOnce)
+        Task { @MainActor in
+            let force = CommandLine.arguments.contains("--force")
+            let ok = await store.ensureEgressProxyRunning(force: force)
+            let assignedNow = store.assignEgressNodesToActiveAccounts()
+            let entries = store.egressPortEntries()
+            let assigned = store.state.accounts.filter { $0.egressNode != nil }.count
+            print("egress: running=\(ok) nodes=\(entries.count) assigned=\(assigned)/\(store.state.accounts.count) assignedNow=\(assignedNow) status=\(store.egressStatusMessage)")
+            let reader = TypelessCDPQuotaReader(port: store.cdpQuotaPort)
+            let snapshot = await reader.readQuota()
+            let email = snapshot?.email ?? store.liveAccountEmail
+            if let current = store.state.accounts.first(where: { $0.email.lowercased() == email.lowercased() }) {
+                if current.egressNode == nil || !store.egressPortEntries().contains(where: { $0.node == current.egressNode }) {
+                    _ = store.assignEgressNodeIfNeeded(accountID: current.id)
+                }
+                let account = store.state.accounts.first(where: { $0.id == current.id }) ?? current
+                let proxy = store.egressProxyServer(for: account) ?? "-"
+                print("current: email=\(account.email) node=\(account.egressNode ?? "-") proxy=\(proxy)")
+                let ip = await store.testEgressIP(accountID: account.id)
+                print("exitIP: \(ip)")
+            } else {
+                print("current: unknown (liveEmail=\(email))")
+            }
+            exit(ok ? 0 : 1)
+        }
+        RunLoop.main.run()
+        exit(0)
+    }
+
+    /// v4.1.0：无声热备注册的端到端验证入口。
+    @MainActor
+    private static func runStandaloneSilentRegisterAndExit() -> Never {
+        let store = SwitchboardStore(runMode: .daemonOnce)
+        Task { @MainActor in
+            let apiKey = DaemonSecretStore.readAPIKey()
+            guard !apiKey.isEmpty else {
+                print("silent-register: 边车中没有 MoeMail API Key（请先打开一次 App 同步密钥）")
+                exit(1)
+            }
+            let reader = TypelessCDPQuotaReader(port: store.cdpQuotaPort)
+            let snapshot = await reader.readQuota()
+            let email = snapshot?.email ?? store.liveAccountEmail
+            let currentID = store.state.accounts.first(where: { $0.email.lowercased() == email.lowercased() })?.id
+            let before = store.state.accounts.count
+            print("silent-register: current=\(email) currentID=\(currentID?.uuidString ?? "-") accountsBefore=\(before)")
+            let result = await store.runOneClickAutomaticReplacement(
+                apiKey: apiKey,
+                domain: store.state.settings.domains.first ?? "",
+                expiryTime: 0,
+                from: currentID,
+                preserveCurrentAccount: true,
+                interactive: false
+            )
+            let r = store.state.lastAutomationResult
+            print("silent-register: result=\(result?.uuidString ?? "nil") accountsAfter=\(store.state.accounts.count) automationStatus=\(r?.status.rawValue ?? "-") accountEmail=\(r?.accountEmail ?? "-")")
+            for line in (r?.log ?? []) { print("  - \(line)") }
+            let after = await TypelessCDPQuotaReader(port: store.cdpQuotaPort).readQuota()
+            print("silent-register: currentAfter=\(after?.email ?? "-")")
+            exit(0)
+        }
+        RunLoop.main.run()
+        exit(0)
     }
 
     @MainActor

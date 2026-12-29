@@ -15,6 +15,7 @@ enum SwitchboardTab: String, Hashable, CaseIterable, Identifiable {
     case overview
     case membership
     case pool
+    case egress
     case quotaGuard
     case registration
     case diagnostics
@@ -26,6 +27,7 @@ enum SwitchboardTab: String, Hashable, CaseIterable, Identifiable {
         case .overview: return "总览"
         case .membership: return "会员"
         case .pool: return "号池"
+        case .egress: return "独立出口"
         case .quotaGuard: return "额度守护"
         case .registration: return "注册与邮箱"
         case .diagnostics: return "自检排障"
@@ -37,6 +39,7 @@ enum SwitchboardTab: String, Hashable, CaseIterable, Identifiable {
         case .overview: return "square.grid.2x2.fill"
         case .membership: return "crown.fill"
         case .pool: return "person.3.fill"
+        case .egress: return "lock.shield.fill"
         case .quotaGuard: return "shield.lefthalf.filled"
         case .registration: return "envelope.badge.fill"
         case .diagnostics: return "stethoscope"
@@ -48,6 +51,7 @@ enum SwitchboardTab: String, Hashable, CaseIterable, Identifiable {
         case .overview: return "现在用的是什么号 · 还剩多少 · 下一步"
         case .membership: return "3 天 Pro 试用号 · 到期换新 · 备用会员号"
         case .pool: return "免费号（2000 字/周）· 过期会员也落在这里"
+        case .egress: return "每号独立节点与端口 · 浏览器/注册出口 IP 隔离"
         case .quotaGuard: return "自动巡检 · 阈值 · 实时监听"
         case .registration: return "MoeMail · 注册新会员号"
         case .diagnostics: return "权限 · 日志 · 排障"

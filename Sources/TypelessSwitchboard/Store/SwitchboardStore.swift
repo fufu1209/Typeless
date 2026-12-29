@@ -21,6 +21,8 @@ final class SwitchboardStore: ObservableObject {
     @Published var lastAutoRotateCheckAt: Date?
     @Published var lastAutoRotateDecisionReason = ""
     @Published var autoRotateMonitorStatus = "守护未开启"
+    /// v4.1.0：每号独立出口（IP 隔离）状态。
+    @Published var egressStatusMessage = ""
     /// v2.7.5：读屏取额度（截图 + Vision OCR）的原始识别文本，用于排错与调参。
     @Published var lastScreenQuotaRawText = ""
     /// v2.7.5：读屏解析出的「本周剩余字数」；取不到为 nil。

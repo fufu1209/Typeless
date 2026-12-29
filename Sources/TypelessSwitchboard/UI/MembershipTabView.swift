@@ -106,26 +106,44 @@ struct MembershipTabView: View {
                 }
             }
 
+            if store.isRunningAutomaticReplacement {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text(store.statusMessage.isEmpty ? "正在后台注册会员备用号…" : store.statusMessage)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
+
             Divider()
 
             HStack(spacing: 8) {
                 Button {
+                    // v4.1.0：注册会员号 = 后台静默热备 —— 不退出/不重启 Typeless、
+                    // 不切当前桌面/Chrome 账号，也不切换当前使用号。注册完成后再由
+                    // 「立即换会员号」或自动轮换切过去。
                     Task {
-                        selectedAccountID = await store.runOneClickAutomaticReplacement(
+                        _ = await store.runOneClickAutomaticReplacement(
                             apiKey: KeychainStore.readAPIKeyPreferringSidecar(),
                             domain: store.state.settings.domains.first ?? "",
                             expiryTime: 0,
                             from: selectedAccountID,
-                            interactive: true
+                            preserveCurrentAccount: true,
+                            interactive: false
                         )
                     }
                 } label: {
-                    Label(store.isRunningAutomaticReplacement ? "注册会员号中…" : "注册新会员号", systemImage: "plus.circle.fill")
-                        .frame(maxWidth: .infinity)
+                    Label(
+                        store.isRunningAutomaticReplacement ? "后台注册中…" : "注册会员备用号（无感）",
+                        systemImage: "plus.circle.fill"
+                    )
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(store.isSwitchBusy)
+                .help("后台静默注册新的 3 天 Pro 试用号，不退出/不重启 Typeless，也不切换当前账号；完成后出现在上方备用号列表")
 
                 Button {
                     Task { await store.runQuotaGuardOnceFromUI() }

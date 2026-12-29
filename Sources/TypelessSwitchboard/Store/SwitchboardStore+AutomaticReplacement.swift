@@ -62,7 +62,8 @@ extension SwitchboardStore {
                 let restored = await reinjectSessionPayload(
                     payload,
                     activateTypeless: true,
-                    resetDeviceIdentity: false
+                    resetDeviceIdentity: false,
+                    egressProxyServer: egressProxyServer(for: state.accounts[index])
                 )
                 statusMessage = restored
                     ? "自动注册未完成，已恢复原账号登录态（\(email)）"
@@ -168,6 +169,13 @@ extension SwitchboardStore {
             ? "正在后台注册热备账号…"
             : "正在创建新的 MoeMail 邮箱和 Typeless 注册资料..."
 
+        // v4.1.0：注册前确保独立出口层就绪，新账号在浏览器注册阶段就走它自己的独立节点。
+        if await ensureEgressProxyRunning() {
+            log.append("独立出口层就绪：\(egressPortEntries().count) 个节点")
+        } else {
+            log.append("独立出口层未就绪（\(egressStatusMessage)）；本次注册未走每号独立出口")
+        }
+
         guard let newID = await createMoeMailRegistrationCandidate(
             apiKey: apiKey,
             domain: domain,
@@ -190,6 +198,13 @@ extension SwitchboardStore {
             save()
             statusMessage = "创建新 MoeMail 邮箱失败，未打开邮箱页，旧账号未改变"
             return currentID
+        }
+
+        // v4.1.0：给新账号分配独立出口节点（浏览器注册 + 桌面端都走它）。
+        if let egressNode = assignEgressNodeIfNeeded(accountID: newID) {
+            log.append("已绑定独立出口节点：\(egressNode)")
+        } else {
+            log.append("暂无独立出口节点可分配（节点表为空或未安装 mihomo）")
         }
 
         var account = state.accounts[index]
@@ -468,6 +483,10 @@ extension SwitchboardStore {
         // 主线程可能卡在 C 调用里（Mach 消息、Security 框架），所以看门狗
         // 绝不依赖 MainActor：detached Task + 直接写文件。
         armDaemonWatchdog(seconds: SwitchboardStore.daemonWatchdogSeconds)
+
+        // v4.1.0：守护路径也确保独立出口层在运行（mihomo 不在时启动；已有节点表沿用）。
+        _ = await ensureEgressProxyRunning()
+        _ = assignEgressNodesToActiveAccounts()
 
         // 单次巡检：忽略 GUI 的 isAutoRotateEnabled 开关（Agent 本身就是用户选择的守护方式）。
         // 但仍尊重阈值、热备、池空自动注册配置。

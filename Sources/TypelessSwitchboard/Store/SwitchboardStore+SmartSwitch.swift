@@ -176,7 +176,11 @@ extension SwitchboardStore {
             lastSilentSwitchFailureReason = "目标账号不存在"
             return false
         }
+        // v4.1.0：切号前确保独立出口层就绪，并给目标账号分配/绑定独立节点。
+        _ = await ensureEgressProxyRunning()
+        _ = assignEgressNodeIfNeeded(accountID: accountID)
         let targetAccount = state.accounts[index]
+        let targetEgressProxy = egressProxyServer(for: targetAccount)
         guard let payload = targetAccount.rawUserDataPayload, !payload.isEmpty else {
             lastSilentSwitchFailureReason = "目标账号缺少可注入的桌面会话缓存"
             return false
@@ -186,7 +190,8 @@ extension SwitchboardStore {
         let injectOK = await reinjectSessionPayload(
             payload,
             activateTypeless: activateTypeless,
-            resetDeviceIdentity: true
+            resetDeviceIdentity: true,
+            egressProxyServer: targetEgressProxy
         )
         guard injectOK else {
             if lastSilentSwitchFailureReason.isEmpty {
@@ -291,7 +296,8 @@ extension SwitchboardStore {
     func reinjectSessionPayload(
         _ payload: String,
         activateTypeless: Bool,
-        resetDeviceIdentity: Bool = true
+        resetDeviceIdentity: Bool = true,
+        egressProxyServer: String? = nil
     ) async -> Bool {
         _ = await terminateInstalledTypelessApp()
 
@@ -346,7 +352,8 @@ extension SwitchboardStore {
 
         launchTypelessInBackground(
             activate: activateTypeless,
-            quotaDebugPort: state.settings.isCDPQuotaEnabled ? cdpQuotaPort : nil
+            quotaDebugPort: state.settings.isCDPQuotaEnabled ? cdpQuotaPort : nil,
+            egressProxyServer: egressProxyServer
         )
         // 这里**不再**死等固定秒数：等待逻辑交给调用方轮询「本地会话是否已解出目标账号」。
         // 理由见 `SmartSwitchPolicy.silentInjectSettleSeconds` 的注释。
@@ -358,7 +365,11 @@ extension SwitchboardStore {
     /// v2.8.0：`quotaDebugPort` 非 nil 时带上 `--remote-debugging-port`，
     /// 这样守护下一次巡检就能用 CDP 直接问渲染进程要真实额度（见 `TypelessQuotaBridge`）。
     /// 传 nil 表示「这一次不要调试端口」（用于需要在干净环境下复现问题的场景）。
-    func launchTypelessInBackground(activate: Bool, quotaDebugPort: Int? = nil) {
+    func launchTypelessInBackground(
+        activate: Bool,
+        quotaDebugPort: Int? = nil,
+        egressProxyServer: String? = nil
+    ) {
         guard let path = typelessAppPath() else {
             if activate { openInstalledTypelessApp() }
             return
@@ -374,8 +385,19 @@ extension SwitchboardStore {
             // `-g`：不要在后台把 Typeless 抢到前台（静默换号时用）。
             arguments.insert("-g", at: 0)
         }
+        // v4.1.0：每号独立出口 —— Electron/Chromium 的 --proxy-server 让桌面端也走
+        // 账号绑定的本地出口端口（socks5://127.0.0.1:182xx → 固定节点）。
+        var electronArguments: [String] = []
         if let quotaDebugPort {
-            arguments += ["--args", "--remote-debugging-port=\(TypelessQuotaBridge.normalizePort(quotaDebugPort))"]
+            electronArguments.append("--remote-debugging-port=\(TypelessQuotaBridge.normalizePort(quotaDebugPort))")
+        }
+        let proxy = (egressProxyServer ?? egressProxyServerForCurrentAccount())?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !proxy.isEmpty {
+            electronArguments.append("--proxy-server=\(proxy)")
+        }
+        if !electronArguments.isEmpty {
+            arguments += ["--args"] + electronArguments
         }
         let launcher = Process()
         launcher.executableURL = URL(fileURLWithPath: "/usr/bin/open")

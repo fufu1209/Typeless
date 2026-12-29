@@ -123,7 +123,8 @@ extension SwitchboardStore {
                 browserProfileDirectoryPath: makeBrowserProfileDirectoryURL(account: account).path,
                 clearBrowserProfileBeforeRun: true,
                 passwordEnvironmentVariable: typelessAutomationPasswordEnvironmentKey,
-                headless: true
+                headless: true,
+                proxyServer: egressProxyServer(for: account)
             )
             try BrowserAutomationScriptBuilder
                 .makeRegistrationScript(input: input)

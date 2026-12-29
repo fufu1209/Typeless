@@ -98,7 +98,7 @@ struct RootView: View {
 
             sectionLabel("工作台")
             VStack(spacing: 2) {
-                ForEach([SwitchboardTab.overview, .membership, .pool]) { tab in
+                ForEach([SwitchboardTab.overview, .membership, .pool, .egress]) { tab in
                     SidebarItem(tab: tab, isSelected: selection == tab) { selection = tab }
                 }
             }
@@ -164,6 +164,8 @@ struct RootView: View {
             MembershipTabView(selectedAccountID: $selectedAccountID)
         case .pool:
             PoolTabView(selectedAccountID: $selectedAccountID)
+        case .egress:
+            EgressTabView()
         case .quotaGuard:
             QuotaGuardTabView()
         case .registration:

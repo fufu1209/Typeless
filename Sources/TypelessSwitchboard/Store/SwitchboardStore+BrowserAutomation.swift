@@ -670,8 +670,13 @@ extension SwitchboardStore {
             statusMessage = "最近自动化没有可打开的浏览器登录态目录"
             return
         }
-        let targetURL = accountForLastAutomationResult()?.typelessURL ?? state.settings.typelessLoginURL
-        statusMessage = openRetainedBrowserSession(profileDirectoryPath: profilePath, targetURL: targetURL)
+        let account = accountForLastAutomationResult()
+        let targetURL = account?.typelessURL ?? state.settings.typelessLoginURL
+        statusMessage = openRetainedBrowserSession(
+            profileDirectoryPath: profilePath,
+            targetURL: targetURL,
+            proxyServer: account.flatMap { egressProxyServer(for: $0) }
+        )
     }
 
 
@@ -684,7 +689,7 @@ extension SwitchboardStore {
     }
 
 
-    func openRetainedBrowserSession(profileDirectoryPath: String, targetURL: String) -> String {
+    func openRetainedBrowserSession(profileDirectoryPath: String, targetURL: String, proxyServer: String? = nil) -> String {
         do {
             let folder = automationDirectoryURL()
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -697,7 +702,8 @@ extension SwitchboardStore {
             let script = BrowserAutomationScriptBuilder.makeOpenSessionScript(input: BrowserSessionAutomationInput(
                 targetURL: targetURL,
                 browserProfileDirectoryPath: profileDirectoryPath,
-                headless: false
+                headless: false,
+                proxyServer: proxyServer
             ))
             try script.write(to: scriptURL, atomically: true, encoding: .utf8)
 

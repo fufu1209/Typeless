@@ -218,7 +218,8 @@ extension SwitchboardStore {
         let restored = await reinjectSessionPayload(
             payload,
             activateTypeless: true,
-            resetDeviceIdentity: false
+            resetDeviceIdentity: false,
+            egressProxyServer: egressProxyServer(for: target)
         )
         guard restored else {
             return "恢复「\(target.email)」会话失败：\(lastSilentSwitchFailureReason.ifEmpty("未知原因"))"

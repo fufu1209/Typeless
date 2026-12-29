@@ -87,6 +87,13 @@ final class SwitchboardAppDelegate: NSObject, NSApplicationDelegate, ObservableO
         // v2.8.0：GUI 常驻时旁听 Typeless 自己的额度刷新（零额外请求）。
         store.startLiveQuotaWatcherIfNeeded()
 
+        // v4.1.0：每号独立出口（IP 隔离）—— 启动时确保出口层 ready 并给活跃账号分配节点。
+        Task { @MainActor in
+            if await store.ensureEgressProxyRunning() {
+                _ = store.assignEgressNodesToActiveAccounts()
+            }
+        }
+
         // v2.8.1：启动后先直读一次。
         //
         // 没有这一步时，「无感守护」关着、Typeless 也没刷新过额度的机器上，

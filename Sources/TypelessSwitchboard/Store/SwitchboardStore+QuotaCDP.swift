@@ -78,6 +78,39 @@ extension SwitchboardStore {
         //（free / pro_trial / pro），是账号池与官方 App 对齐的事实字段；
         // QuotaTier 是从额度上限**反推**出来的视图，只用于徽章。
 
+        // v3.0.0：根据服务端下发的上限维护 Pro 试用期。
+        // * 返回 23333 → 试用中；本地没有记录时按「创建时间 + 3 天」推算。
+        // * 返回 2000 → 免费档；若本地还以为在试用，立刻标记试用已结束。
+        let serverIsTrial = snapshot.weeklyLimit == QuotaTier.proTrialWeeklyLimit
+        if serverIsTrial {
+            let existing = state.accounts[index].proTrialEndsAt
+            if existing == nil || (existing ?? .distantPast) <= snapshot.capturedAt {
+                let byCreation = state.accounts[index].createdAt.addingTimeInterval(
+                    TimeInterval(QuotaTier.proTrialDurationDays) * QuotaTier.secondsPerDay
+                )
+                state.accounts[index].proTrialEndsAt = byCreation > snapshot.capturedAt
+                    ? byCreation
+                    : snapshot.capturedAt.addingTimeInterval(
+                        TimeInterval(QuotaTier.proTrialDurationDays) * QuotaTier.secondsPerDay
+                    )
+            }
+        } else if snapshot.weeklyLimit <= QuotaCycleEngine.defaultWeeklyLimit,
+                  let end = state.accounts[index].proTrialEndsAt,
+                  end > snapshot.capturedAt {
+            state.accounts[index].proTrialEndsAt = snapshot.capturedAt
+        }
+
+        // v3.0.0：额度耗尽必须把账号标成 .exhausted —— 否则周度复活（只复活
+        // `.exhausted`）永远不会触发，这个号会卡在「available 但剩余 0」，
+        // 既不能切也没人复活它。反过来，复活过的号读到新额度后要回到 .available。
+        if snapshot.remainingCharacters <= 0 {
+            if state.accounts[index].status != .paused {
+                state.accounts[index].status = .exhausted
+            }
+        } else if state.accounts[index].status == .exhausted {
+            state.accounts[index].status = .available
+        }
+
         lastQuotaUsedCharacters = snapshot.usedCharacters
         lastQuotaMonthlyLimit = max(snapshot.weeklyLimit, 1)
         lastQuotaSyncAt = snapshot.capturedAt
@@ -89,11 +122,7 @@ extension SwitchboardStore {
         liveRemainingCharacters = snapshot.remainingCharacters
         liveAccountEmail = email
 
-        let tier = QuotaTier.badgeText(
-            weeklyLimit: snapshot.weeklyLimit,
-            createdAt: state.accounts[index].createdAt,
-            now: snapshot.capturedAt
-        )
+        let tier = state.accounts[index].tierBadgeText
         state.accounts[index].notes = [
             "本周额度：已用 \(snapshot.usedCharacters)/\(snapshot.weeklyLimit)，剩余 \(snapshot.remainingCharacters)",
             tier,

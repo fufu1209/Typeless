@@ -11,13 +11,20 @@ extension Account {
 
     /// 转成 Core 引擎能吃的快照。这是 App 层账号模型与 Core 周期引擎之间**唯一**的转换入口。
     var quotaSnapshot: AccountQuotaSnapshot {
-        AccountQuotaSnapshot(
+        // v3.0.0：`available` 但剩余 0 的历史数据也要能被周度复活识别。
+        // 以前复活只认显式 `.exhausted`，而 CDP 同步从不改 status，导致一堆
+        // 「available + 已用满」的号永远不复活、也不可切 —— 池子会慢慢僵死。
+        var snapshotStatus = Self.snapshotStatus(from: status)
+        if status == .available && remainingCharacters <= 0 {
+            snapshotStatus = .exhausted
+        }
+        return AccountQuotaSnapshot(
             id: id,
             email: email,
-            status: Self.snapshotStatus(from: status),
+            status: snapshotStatus,
             reviewState: Self.snapshotReviewState(from: effectiveReviewState),
             usedCharacters: usedCharacters,
-            monthlyLimit: monthlyLimit,
+            monthlyLimit: effectiveMonthlyLimit,
             lastResetAt: lastResetAt,
             createdAt: createdAt,
             hasSilentSessionPayload: isSilentlySwitchable

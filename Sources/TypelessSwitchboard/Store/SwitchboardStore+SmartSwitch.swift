@@ -23,6 +23,12 @@ extension SwitchboardStore {
             guard QuotaCycleEngine.shouldRevive(account: snapshot, now: now, mode: mode, calendar: calendar) else { continue }
             state.accounts[index].status = .available
             state.accounts[index].usedCharacters = 0
+            // v3.0.0：试用已到期但本地还留着 23333 上限的，复活时按免费档 2000 算。
+            if let trialEnd = state.accounts[index].trialEndsAt,
+               trialEnd <= now,
+               state.accounts[index].monthlyLimit == QuotaTier.proTrialWeeklyLimit {
+                state.accounts[index].monthlyLimit = QuotaCycleEngine.defaultWeeklyLimit
+            }
             state.accounts[index].lastResetAt = now
             let displayEmail = account.email.ifEmpty(account.name)
             revivedEmails.append(displayEmail)
@@ -246,8 +252,14 @@ extension SwitchboardStore {
         if let previousID,
            let previousIndex = accountIndex(id: previousID),
            previousID != accountID {
-            state.accounts[previousIndex].status = .exhausted
-            state.accounts[previousIndex].usedCharacters = state.accounts[previousIndex].monthlyLimit
+            // v3.0.0：只有真的用完了才标 exhausted。
+            // 从免费档提前切到试用号、或试用到期前切走时，旧号可能还有额度 ——
+            // 别把它的 used 直接写成 limit（那等于白烧掉这一周的剩余额度）。
+            let previousRemaining = state.accounts[previousIndex].remainingCharacters
+            if previousRemaining <= 0 {
+                state.accounts[previousIndex].status = .exhausted
+                state.accounts[previousIndex].usedCharacters = state.accounts[previousIndex].monthlyLimit
+            }
             state.accounts[previousIndex].notes = "已由无感换号切换到：\(targetAccount.email.ifEmpty(targetAccount.name))"
         }
 

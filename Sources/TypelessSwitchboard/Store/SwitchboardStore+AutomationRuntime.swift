@@ -62,11 +62,19 @@ extension SwitchboardStore {
                 return (false, "Playwright 包准备失败：\(installPackage.output.ifEmpty("退出码 \(installPackage.status)"))")
             }
 
+            // v3.0.0：已有系统 Chrome 就不再强求下载 Playwright 自带 Chromium。
+            // 实测 2026-12-29：Playwright 1.66 需要 chromium-1260，下载超时（120s），
+            // 整个注册流程卡死在运行时准备阶段；而系统 Chrome 用 channel:'chrome' 可直接跑。
+            if !SwitchboardStore.systemChromeExecutablePath().isEmpty {
+                SwitchboardStore.markAutomationRuntimeReady(in: folder)
+                return (true, "自动化运行环境已准备（使用系统 Chrome）：\(nodeVersion)，npm \(npmVersion)")
+            }
+
             let installBrowser = SwitchboardStore.runProcess(
                 arguments: ["npm", "exec", "--", "playwright", "install", "chromium"],
                 environment: SwitchboardStore.automationEnvironment(),
                 currentDirectory: folder,
-                timeoutSeconds: 120
+                timeoutSeconds: 180
             )
             guard installBrowser.status == 0 else {
                 return (false, "Playwright Chromium 准备失败：\(installBrowser.output.ifEmpty("退出码 \(installBrowser.status)"))")
@@ -228,16 +236,37 @@ extension SwitchboardStore {
     }
 
 
+    /// 系统安装的 Chrome 可执行文件（Playwright `channel: 'chrome'` 会用它）。
+    nonisolated static func systemChromeExecutablePath() -> String {
+        let home = NSHomeDirectory()
+        let candidates = [
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "\(home)/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "/Applications/Chromium.app/Contents/MacOS/Chromium",
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"
+        ]
+        return candidates.first { FileManager.default.isExecutableFile(atPath: $0) } ?? ""
+    }
+
     nonisolated static func isPlaywrightChromiumExecutableAvailable(in folder: URL) -> Bool {
         let probeScript = """
         const fs = require('fs');
         const { chromium } = require('playwright');
-        const executablePath = chromium.executablePath();
-        if (!executablePath || !fs.existsSync(executablePath)) {
-          console.error('missing chromium executable: ' + executablePath);
-          process.exit(2);
+        // v3.0.0：自带 Chromium 不在时，接受系统 Chrome（脚本会自动走 channel:'chrome'）。
+        const chromePaths = [
+          '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+          process.env.HOME + '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+          '/Applications/Chromium.app/Contents/MacOS/Chromium'
+        ];
+        try {
+          const executablePath = chromium.executablePath();
+          if (executablePath && fs.existsSync(executablePath)) { console.log(executablePath); process.exit(0); }
+        } catch (error) {}
+        for (const candidate of chromePaths) {
+          if (fs.existsSync(candidate)) { console.log('system chrome: ' + candidate); process.exit(0); }
         }
-        console.log(executablePath);
+        console.error('missing chromium executable and system Chrome');
+        process.exit(2);
         """
         let result = runProcess(
             arguments: ["node", "-e", probeScript],

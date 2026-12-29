@@ -3159,7 +3159,93 @@ struct OperationalFeatureChecks {
         check(csv.contains("\"含,逗号与\"\"引号\""), "CSV：逗号与引号必须转义：\(csv)")
         check(csv.components(separatedBy: "\n").count == 2, "CSV：一行一条记录")
 
-        // 9. 真实链路（可选）：TYPELESS_CDP_LIVE=1 时直连本机 Typeless 验证
+        // 9. v3.0.0：3 天 Pro 试用轮换策略
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        let trialEnd = t0.addingTimeInterval(2 * 3600) // 2 小时后到期
+        // 生效额度：试用期内至少 23333；到期后 23333 回落到 2000
+        check(QuotaTier.effectiveWeeklyLimit(recordedLimit: 2000, proTrialEndsAt: t0.addingTimeInterval(86400), now: t0) == 23333,
+              "试用期内（本地默认 2000）应按 23333 生效")
+        check(QuotaTier.effectiveWeeklyLimit(recordedLimit: 23333, proTrialEndsAt: t0.addingTimeInterval(-1), now: t0) == 2000,
+              "试用到期后 23333 必须回落到 2000")
+        check(QuotaTier.effectiveWeeklyLimit(recordedLimit: 2000, proTrialEndsAt: nil, now: t0) == 2000,
+              "无试用记录的免费号保持 2000")
+        check(QuotaTier.effectiveWeeklyLimit(recordedLimit: 1364, proTrialEndsAt: nil, now: t0) == 1364,
+              "未知额度原样返回（不硬猜）")
+
+        let freeRich = SmartSwitchCandidate(
+            id: UUID(), email: "free@example.com", remainingCharacters: 1900,
+            hasSilentSessionPayload: true, trialEndsAt: nil
+        )
+        let trialSpare = SmartSwitchCandidate(
+            id: UUID(), email: "trial@example.com", remainingCharacters: 1200,
+            hasSilentSessionPayload: true, trialEndsAt: t0.addingTimeInterval(2 * 86400)
+        )
+        let expiredTrial = SmartSwitchCandidate(
+            id: UUID(), email: "expired@example.com", remainingCharacters: 1800,
+            hasSilentSessionPayload: true, trialEndsAt: t0.addingTimeInterval(-60)
+        )
+
+        // 低额度时：试用号优先于剩余更多的免费号
+        let trialFirst = SmartSwitchPolicy.decide(
+            currentRemaining: 100, threshold: 200, forceSwitch: false,
+            candidates: [freeRich, trialSpare, expiredTrial],
+            allowFullAutomaticReplacement: false,
+            currentTrialEndsAt: nil, now: t0
+        )
+        check(trialFirst.path == .silentPoolSwitch && trialFirst.targetEmail == "trial@example.com",
+              "试用号优先：低额度时先切到仍在试用期的号")
+
+        // 当前试用 2 小时后到期，池里有试用备用号 → 提前切换
+        let trialExpiry = SmartSwitchPolicy.decide(
+            currentRemaining: 5000, threshold: 200, forceSwitch: false,
+            candidates: [freeRich, trialSpare],
+            allowFullAutomaticReplacement: false,
+            currentTrialEndsAt: trialEnd, now: t0
+        )
+        check(trialExpiry.path == .silentPoolSwitch && trialExpiry.targetEmail == "trial@example.com",
+              "试用到期前：应提前切到新的试用号")
+        check(trialExpiry.reason.contains("试用"), "试用到期切换的原因要写明")
+
+        // 当前试用快到期，但没有仍在试用期的备用号 → 不切（留在当前号降级为免费号）
+        let trialExpiryNoSpare = SmartSwitchPolicy.decide(
+            currentRemaining: 5000, threshold: 200, forceSwitch: false,
+            candidates: [freeRich, expiredTrial],
+            allowFullAutomaticReplacement: false,
+            currentTrialEndsAt: trialEnd, now: t0
+        )
+        check(trialExpiryNoSpare.path == .none,
+              "试用到期但没有新试用号：不盲切，留在当前号当免费号")
+
+        // 当前是免费档（试用已过期/从未试用），池里有试用号 → 即使额度充足也切到试用号
+        let freeToTrial = SmartSwitchPolicy.decide(
+            currentRemaining: 1500, threshold: 200, forceSwitch: false,
+            candidates: [freeRich, trialSpare],
+            allowFullAutomaticReplacement: false,
+            currentTrialEndsAt: t0.addingTimeInterval(-1), now: t0
+        )
+        check(freeToTrial.path == .silentPoolSwitch && freeToTrial.targetEmail == "trial@example.com",
+              "免费档 + 有试用号：应切到试用号")
+
+        // 当前仍在试用期、且离到期还早 → 不切（别浪费剩余试用时间）
+        let stayInTrial = SmartSwitchPolicy.decide(
+            currentRemaining: 5000, threshold: 200, forceSwitch: false,
+            candidates: [trialSpare],
+            allowFullAutomaticReplacement: false,
+            currentTrialEndsAt: t0.addingTimeInterval(2 * 86400), now: t0
+        )
+        check(stayInTrial.path == .none, "试用期充足：留在当前试用号")
+
+        // 过期试用号仍是普通候选（留在池里轮换）
+        let expiredStillUsable = SmartSwitchPolicy.decide(
+            currentRemaining: 100, threshold: 200, forceSwitch: false,
+            candidates: [expiredTrial],
+            allowFullAutomaticReplacement: false,
+            currentTrialEndsAt: nil, now: t0
+        )
+        check(expiredStillUsable.path == .silentPoolSwitch && expiredStillUsable.targetEmail == "expired@example.com",
+              "过期试用号必须留在池里继续轮换")
+
+        // 10. 真实链路（可选）：TYPELESS_CDP_LIVE=1 时直连本机 Typeless 验证
         if ProcessInfo.processInfo.environment["TYPELESS_CDP_LIVE"] == "1" {
             final class SnapshotBox: @unchecked Sendable {
                 var value: TypelessQuotaSnapshot?

@@ -43,6 +43,26 @@ public enum QuotaTier: String, Sendable, CaseIterable {
 
     public var isProTrial: Bool { self == .proTrial }
 
+    /// v3.0.0：按「注册成功时间 + 3 天」给出试用到期时刻。
+    public static func proTrialEndDate(startedAt: Date) -> Date {
+        startedAt.addingTimeInterval(TimeInterval(proTrialDurationDays) * secondsPerDay)
+    }
+
+    /// v3.0.0：给定本地记录，算出**实际生效**的周额度上限。
+    ///
+    /// * 试用期内：恒为 23333（新号刚注册时本地默认 2000，不能因此低估）；
+    /// * 试用到期后：服务端会回落到 2000；本地若还留着 23333，要按 2000 算。
+    public static func effectiveWeeklyLimit(
+        recordedLimit: Int,
+        proTrialEndsAt: Date?,
+        now: Date = Date()
+    ) -> Int {
+        guard let end = proTrialEndsAt else { return recordedLimit }
+        if end > now { return proTrialWeeklyLimit }
+        if recordedLimit == proTrialWeeklyLimit { return QuotaCycleEngine.defaultWeeklyLimit }
+        return recordedLimit
+    }
+
     /// Pro 试用的到期时刻。非试用档返回 nil。
     public static func trialEndsAt(createdAt: Date, weeklyLimit: Int) -> Date? {
         guard from(weeklyLimit: weeklyLimit).isProTrial else { return nil }

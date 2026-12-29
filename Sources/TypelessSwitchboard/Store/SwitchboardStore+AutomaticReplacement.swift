@@ -19,6 +19,14 @@ extension SwitchboardStore {
         preserveCurrentAccount: Bool = false,
         interactive: Bool = false
     ) async -> UUID? {
+        // v3.0.0：自动注册跨进程互斥。GUI 与守护可能同时想补热备，
+        // 没有锁就会各建一个 MoeMail 地址、各跑一遍 Playwright。
+        guard let registrationLock = QuotaCheckLock.acquire(name: "registration") else {
+            statusMessage = "另一进程正在进行自动注册，本轮跳过"
+            return nil
+        }
+        defer { registrationLock.release() }
+
         let started = Date()
         let result = await performOneClickAutomaticReplacement(
             apiKey: apiKey,
@@ -298,6 +306,12 @@ extension SwitchboardStore {
                 state.accounts[refreshedIndex].reviewedAt = Date()
                 state.accounts[refreshedIndex].status = .available
                 state.accounts[refreshedIndex].usedCharacters = 0
+                // v3.0.0：新注册账号 = 3 天 Pro 试用（23333 字/周）。
+                // 这不能等切过去用 CDP 同步才知道 —— 热备号在切之前就要被策略认出来。
+                state.accounts[refreshedIndex].proTrialEndsAt = Date().addingTimeInterval(
+                    TimeInterval(QuotaTier.proTrialDurationDays) * QuotaTier.secondsPerDay
+                )
+                state.accounts[refreshedIndex].monthlyLimit = QuotaTier.proTrialWeeklyLimit
                 state.accounts[refreshedIndex].notes = preserveCurrentAccount
                     ? "热备账号：已注册完成，等待无感静默切换"
                     : "自动换号已提取验证码，浏览器结果判定注册完成，可用于切换"

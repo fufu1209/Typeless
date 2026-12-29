@@ -531,6 +531,19 @@ public enum BrowserAutomationScriptBuilder {
         const browserProfileDirectoryPath = \(browserProfileDirectoryPath);
         let typelessProtocolOpened = false;
 
+        function typelessPlaywrightLaunchOptions(headless) {
+          // v3.0.0：Playwright 自带 Chromium 的下载失败/被清理时，回落到系统安装的 Chrome。
+          // 注册只需要一个浏览器引擎；系统 Chrome 的二进制永远在，不需要联网再下 150MB。
+          const options = { headless: headless };
+          try {
+            const bundled = chromium.executablePath();
+            if (!bundled || !fs.existsSync(bundled)) options.channel = 'chrome';
+          } catch (error) {
+            options.channel = 'chrome';
+          }
+          return options;
+        }
+
         function openExternalTypelessProtocolURL(url) {
           if (!url || !url.startsWith('typeless://')) return false;
           if (typelessProtocolOpened) return true;
@@ -550,7 +563,7 @@ public enum BrowserAutomationScriptBuilder {
             throw new Error('Missing browser profile directory path');
           }
           fs.mkdirSync(browserProfileDirectoryPath, { recursive: true });
-          const context = await chromium.launchPersistentContext(browserProfileDirectoryPath, { headless: \(headless) });
+          const context = await chromium.launchPersistentContext(browserProfileDirectoryPath, typelessPlaywrightLaunchOptions(\(headless)));
           const page = context.pages()[0] || await context.newPage();
           page.on('request', request => {
             openExternalTypelessProtocolURL(request.url());
@@ -608,11 +621,11 @@ public enum BrowserAutomationScriptBuilder {
           if (browserProfileDirectoryPath.length > 0) {
             fs.mkdirSync(browserProfileDirectoryPath, { recursive: true });
           }
-          const context = await chromium.launchPersistentContext(browserProfileDirectoryPath, { headless: \(headless) });
+          const context = await chromium.launchPersistentContext(browserProfileDirectoryPath, typelessPlaywrightLaunchOptions(\(headless)));
           const page = await context.newPage();
         """
             : """
-          const browser = await chromium.launch({ headless: \(headless) });
+          const browser = await chromium.launch(typelessPlaywrightLaunchOptions(\(headless)));
           const page = await browser.newPage();
         """
         let browserCloseScript = usesPersistentBrowserProfile
@@ -633,6 +646,19 @@ public enum BrowserAutomationScriptBuilder {
         const browserProfileDirectoryPath = \(browserProfileDirectoryPath);
         const clearBrowserProfileBeforeRun = \(clearBrowserProfileBeforeRun);
         let detectedPreviousAccountEmail = '';
+
+        function typelessPlaywrightLaunchOptions(headless) {
+          // v3.0.0：Playwright 自带 Chromium 的下载失败/被清理时，回落到系统安装的 Chrome。
+          // 注册只需要一个浏览器引擎；系统 Chrome 的二进制永远在，不需要联网再下 150MB。
+          const options = { headless: headless };
+          try {
+            const bundled = chromium.executablePath();
+            if (!bundled || !fs.existsSync(bundled)) options.channel = 'chrome';
+          } catch (error) {
+            options.channel = 'chrome';
+          }
+          return options;
+        }
 
         async function fillFirst(page, selectors, value) {
           for (const selector of selectors) {
@@ -1581,12 +1607,26 @@ public struct SmartSwitchCandidate: Equatable, Sendable {
     public var email: String
     public var remainingCharacters: Int
     public var hasSilentSessionPayload: Bool
+    /// v3.0.0：仍在 Pro 试用期内的到期时间；非试用（或已过期）为 nil。
+    public var trialEndsAt: Date?
 
-    public init(id: UUID, email: String, remainingCharacters: Int, hasSilentSessionPayload: Bool) {
+    public init(
+        id: UUID,
+        email: String,
+        remainingCharacters: Int,
+        hasSilentSessionPayload: Bool,
+        trialEndsAt: Date? = nil
+    ) {
         self.id = id
         self.email = email
         self.remainingCharacters = remainingCharacters
         self.hasSilentSessionPayload = hasSilentSessionPayload
+        self.trialEndsAt = trialEndsAt
+    }
+
+    public func isTrialActive(now: Date) -> Bool {
+        guard let trialEndsAt else { return false }
+        return trialEndsAt > now
     }
 }
 
@@ -1704,6 +1744,13 @@ public enum SmartSwitchPolicy {
     public static let assumedDictationWordsPerMinute = 200
     /// 热备池目标：始终尽量保有这么多「可静默注入」的备用号。
     public static let defaultHotSpareTarget = 1
+    /// v3.0.0：当前 Pro 试用剩余不足这个时长时，才去注册新的试用备用号。
+    ///
+    /// 不能一换完就立刻注册 —— 那样新号和当前号的 3 天试用几乎同时到期，
+    /// 备用号等于白建。留 6 小时余量：新号到期时间会比当前号晚约 66 小时。
+    public static let trialProvisionLeadSeconds: TimeInterval = 6 * 3600
+    /// 备用试用号至少要比当前试用号晚这么多到期（否则「切过去马上也到期」）。
+    public static let trialSpareFreshMarginSeconds: TimeInterval = 3600
     public static let sessionCaptureRetryAttempts = 8
     public static let sessionCaptureRetryDelaySeconds: UInt64 = 2
     /// 静默注入后等待桌面端读入新会话 / 生成新 device.cache 的**最长**秒数。
@@ -1861,9 +1908,72 @@ public enum SmartSwitchPolicy {
         threshold: Int,
         forceSwitch: Bool,
         candidates: [SmartSwitchCandidate],
-        allowFullAutomaticReplacement: Bool
+        allowFullAutomaticReplacement: Bool,
+        currentTrialEndsAt: Date? = nil,
+        now: Date = Date(),
+        trialSwitchLeadSeconds: TimeInterval = 2 * 3600
     ) -> SmartSwitchDecision {
         let normalizedThreshold = max(threshold, 0)
+
+        // v3.0.0：试用号优先。新号 3 天 Pro（23333 字/周），到期后回落 2000 字/周
+        // 仍留在池子里当免费号轮换。所以排序是：仍在试用期 > 其它，再按剩余额度。
+        let silentReady = candidates
+            .filter { $0.hasSilentSessionPayload && $0.remainingCharacters > 0 }
+            .sorted { lhs, rhs in
+                let lhsTrial = lhs.isTrialActive(now: now)
+                let rhsTrial = rhs.isTrialActive(now: now)
+                if lhsTrial != rhsTrial { return lhsTrial }
+                if lhs.remainingCharacters == rhs.remainingCharacters {
+                    if let le = lhs.trialEndsAt, let re = rhs.trialEndsAt, le != re {
+                        return le > re
+                    }
+                    return lhs.email.localizedCaseInsensitiveCompare(rhs.email) == .orderedAscending
+                }
+                return lhs.remainingCharacters > rhs.remainingCharacters
+            }
+
+        let currentTrialActive = (currentTrialEndsAt ?? .distantPast) > now
+
+        // 3 天试用即将到期：只要池里有「仍在试用期、且额度越过阈值」的备用号，
+        // 就提前切过去（而不是等它降级成免费号、额度掉到 2000 才被动处理）。
+        if !forceSwitch,
+           let endsAt = currentTrialEndsAt,
+           endsAt > now,
+           endsAt.timeIntervalSince(now) <= trialSwitchLeadSeconds {
+            let nextTrial = silentReady.first {
+                $0.isTrialActive(now: now)
+                    && $0.remainingCharacters >= normalizedThreshold
+                    && ($0.trialEndsAt ?? .distantPast) > endsAt.addingTimeInterval(trialSpareFreshMarginSeconds)
+            }
+            if let next = nextTrial {
+                let hours = max(1, Int(ceil(endsAt.timeIntervalSince(now) / 3600)))
+                return SmartSwitchDecision(
+                    path: .silentPoolSwitch,
+                    targetAccountID: next.id,
+                    targetEmail: next.email,
+                    reason: "Pro 试用约 \(hours) 小时后到期，切换到新的试用账号「\(next.email)」（剩余 \(next.remainingCharacters)）"
+                )
+            }
+        }
+
+        // 当前是免费档（或试用已过期），池里有仍在 3 天试用期的备用号 → 直接切到试用号。
+        // 用户的使用模型就是「3 天一个会员号」：有试用号就用试用号，免费号留作兜底。
+        if !forceSwitch, !currentTrialActive {
+            let trialReady = silentReady.first {
+                $0.isTrialActive(now: now)
+                    && $0.remainingCharacters >= normalizedThreshold
+                    && ($0.trialEndsAt ?? .distantPast) > now.addingTimeInterval(trialSwitchLeadSeconds)
+            }
+            if let trial = trialReady {
+                return SmartSwitchDecision(
+                    path: .silentPoolSwitch,
+                    targetAccountID: trial.id,
+                    targetEmail: trial.email,
+                    reason: "存在 Pro 试用账号「\(trial.email)」（剩余 \(trial.remainingCharacters)），从免费档切换到试用号"
+                )
+            }
+        }
+
         if !forceSwitch, let remaining = currentRemaining, !isQuotaLow(remaining: remaining, threshold: normalizedThreshold) {
             return SmartSwitchDecision(
                 path: .none,
@@ -1872,15 +1982,6 @@ public enum SmartSwitchPolicy {
                 reason: monitorIdleDecisionReason(remaining: remaining, threshold: normalizedThreshold)
             )
         }
-
-        let silentReady = candidates
-            .filter { $0.hasSilentSessionPayload && $0.remainingCharacters > 0 }
-            .sorted {
-                if $0.remainingCharacters == $1.remainingCharacters {
-                    return $0.email.localizedCaseInsensitiveCompare($1.email) == .orderedAscending
-                }
-                return $0.remainingCharacters > $1.remainingCharacters
-            }
 
         // v2.6.9：**自治**切换只切到能越过阈值的备用号。
         //

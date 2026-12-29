@@ -281,7 +281,9 @@ extension SwitchboardStore {
                 threshold: threshold,
                 forceSwitch: false,
                 candidates: candidates,
-                allowFullAutomaticReplacement: allowCreate
+                allowFullAutomaticReplacement: allowCreate,
+                currentTrialEndsAt: state.accounts[currentIndex].trialEndsAt,
+                now: Date()
             )
         }
         lastAutoRotateDecisionReason = decision.reason
@@ -412,9 +414,30 @@ extension SwitchboardStore {
             ? nil
             : state.accounts.first { $0.email.lowercased() == liveAccountEmail.lowercased() }?.id
         let candidates = smartSwitchCandidates(excluding: activeID)
-        guard SmartSwitchPolicy.needsHotSpare(candidates: candidates, target: target) else { return }
 
-        autoRotateMonitorStatus = "守护中：补齐热备账号…"
+        // v3.0.0：热备的核心目标变成「当前试用快到期时，备好 1 个仍在 3 天 Pro 试用期的
+        // 可注入备用号」。用户的使用模型：新号有 3 天 Pro（23333 字/周）→ 到期前切到下一个
+        // 新试用号；过期后的号（2000 字/周）留在池里继续轮换。
+        //
+        // 时机很重要：不能刚换到新试用号就立刻再注册一个 —— 两个号的 3 天试用会几乎同时到期，
+        // 备用号等于白建。所以只在「当前试用剩余 <= 6 小时」或「当前不是试用号」时才补。
+        let now = Date()
+        let currentAccount = activeID.flatMap { accountIndex(id: $0) }.map { state.accounts[$0] }
+        let currentTrialEnd = currentAccount?.trialEndsAt
+        if let currentTrialEnd, currentTrialEnd > now,
+           currentTrialEnd.timeIntervalSince(now) > SmartSwitchPolicy.trialProvisionLeadSeconds {
+            // 当前试用还有很久，不急着备号。
+            return
+        }
+        let baseline = currentTrialEnd.flatMap { $0 > now ? $0 : nil } ?? now
+        let freshTrialSpares = candidates.filter { candidate in
+            guard candidate.isTrialActive(now: now), candidate.hasSilentSessionPayload,
+                  let end = candidate.trialEndsAt else { return false }
+            return end > baseline.addingTimeInterval(SmartSwitchPolicy.trialSpareFreshMarginSeconds)
+        }
+        guard freshTrialSpares.count < target else { return }
+
+        autoRotateMonitorStatus = "守护中：补齐 3 天试用热备账号…"
         // 热备只走 Playwright 独立 profile，不碰桌面登录态。
         let spareID = await runOneClickAutomaticReplacement(
             apiKey: apiKey,
@@ -578,14 +601,18 @@ extension SwitchboardStore {
     }
 
     func smartSwitchCandidates(excluding currentID: UUID?) -> [SmartSwitchCandidate] {
-        state.accounts.compactMap { account in
+        let now = Date()
+        return state.accounts.compactMap { account in
             guard account.id != currentID else { return nil }
             guard account.isUsable, account.remainingCharacters > 0 else { return nil }
+            // 仍在试用期的号带 trialEndsAt，策略会优先选它；过期试用号留在池里按免费号轮换。
+            let trialEnd = account.trialEndsAt.flatMap { $0 > now ? $0 : nil }
             return SmartSwitchCandidate(
                 id: account.id,
                 email: account.email.ifEmpty(account.name),
                 remainingCharacters: account.remainingCharacters,
-                hasSilentSessionPayload: account.isSilentlySwitchable
+                hasSilentSessionPayload: account.isSilentlySwitchable,
+                trialEndsAt: trialEnd
             )
         }
     }
@@ -606,8 +633,8 @@ final class QuotaCheckLock {
         self.fd = fd
     }
 
-    static func acquire() -> QuotaCheckLock? {
-        let path = NSTemporaryDirectory() + "typeless-switchboard.quota-check.lock"
+    static func acquire(name: String = "quota-check") -> QuotaCheckLock? {
+        let path = NSTemporaryDirectory() + "typeless-switchboard.\(name).lock"
         let fd = open(path, O_CREAT | O_RDWR, 0o600)
         guard fd >= 0 else {
             // 连文件都开不了：放行，不要让锁本身把守护卡死。

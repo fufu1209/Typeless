@@ -5,7 +5,7 @@
 [![Platform](https://img.shields.io/badge/macOS-13%2B-blue.svg)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6.0-orange.svg)](https://swift.org)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-2.9.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.0.0-blue.svg)](CHANGELOG.md)
 
 > 🌍 [English README](README.en.md)
 
@@ -99,9 +99,14 @@ open /Applications/TypelessSwitchboard.app
 
 ## 更新记录
 
-**当前版本 v2.9.0**（2026-11-19）。完整记录见 [CHANGELOG.md](CHANGELOG.md)。
+**当前版本 v3.0.0**（2026-12-29）。完整记录见 [CHANGELOG.md](CHANGELOG.md)。
 
-最近的主要变化：**稳定性大版本**（v2.9.0 —— 热备注册移出巡检关键路径、超时杀整棵进程树、
+最近的主要变化：**3 天 Pro 试用轮换管线**（v3.0.0 —— 新号 = 3 天 Pro（23333 字/周），
+到期前 2 小时自动切到新的试用备用号；备用号在到期前 6 小时才注册，避免两个试用号
+同时到期；过期试用号回落 2000 字/周，继续留在池里轮换。同时修掉池子僵死
+（额度用完不标 exhausted、周度复活失效）和自动注册卡在 Playwright 下载的问题——
+现在自带 Chromium 不在时自动改用系统 Chrome）、
+**稳定性大版本**（v2.9.0 —— 热备注册移出巡检关键路径、超时杀整棵进程树、
 会话 payload 改走 stdin、注册前抓当前会话、日志去重、`--health` / `--repair-login`、
 诊断页「修复登录」；完整审计见 [docs/AUDIT-v2.9.md](docs/AUDIT-v2.9.md)）、
 **修「一直让我登录」**（v2.8.2 —— 额度读不到时不再盲轮换；

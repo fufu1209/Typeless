@@ -97,32 +97,65 @@ struct Account: Identifiable, Codable, Equatable, Sendable {
     var createdAt: Date
     var lastResetAt: Date
     var rawUserDataPayload: String?
+    /// v3.0.0：注册成功时记录的 Pro 试用到期时刻（新账号 3 天 Pro 试用）。
+    ///
+    /// 为什么不用 `createdAt + 3 天` 现算：`createdAt` 对导入的账号是「导入时间」，
+    /// 不是账号真正的创建时间；只有我们自己注册成功的号才确知试用起点。
+    /// 服务端回报 `week_word_usage_limit == 23333` 时也会回填/校正这个字段。
+    var proTrialEndsAt: Date? = nil
+
+    /// 实际周额度上限（考虑试用到期后的回落）。
+    ///
+    /// * 试用期内：至少 23333（新号未同步前本地默认值是 2000，不能因此低估）；
+    /// * 试用到期后：服务端额度回落到 2000，本地若还留着 23333 要按 2000 算。
+    var effectiveMonthlyLimit: Int {
+        QuotaTier.effectiveWeeklyLimit(
+            recordedLimit: monthlyLimit,
+            proTrialEndsAt: trialEndsAt,
+            now: Date()
+        )
+    }
 
     var remainingCharacters: Int {
-        max(monthlyLimit - usedCharacters, 0)
+        max(effectiveMonthlyLimit - usedCharacters, 0)
     }
 
     var usageRatio: Double {
-        guard monthlyLimit > 0 else { return 0 }
-        return min(Double(usedCharacters) / Double(monthlyLimit), 1)
+        let limit = effectiveMonthlyLimit
+        guard limit > 0 else { return 0 }
+        return min(Double(usedCharacters) / Double(limit), 1)
     }
 
     /// 当前档位（从服务端下发的周额度反推，见 `QuotaTier`）。
-    var quotaTier: QuotaTier { QuotaTier.from(weeklyLimit: monthlyLimit) }
+    var quotaTier: QuotaTier { QuotaTier.from(weeklyLimit: effectiveMonthlyLimit) }
 
     /// Pro 试用的到期时刻。非试用档返回 nil。
     var trialEndsAt: Date? {
-        QuotaTier.trialEndsAt(createdAt: createdAt, weeklyLimit: monthlyLimit)
+        if let recorded = proTrialEndsAt { return recorded }
+        return QuotaTier.trialEndsAt(createdAt: createdAt, weeklyLimit: monthlyLimit)
+    }
+
+    /// 当前是否处于 Pro 试用期。
+    var isProTrialActive: Bool {
+        guard let end = trialEndsAt else { return false }
+        return end > Date()
     }
 
     /// Pro 试用剩余天数（不足一天算 1 天；已到期为 0）。非试用档返回 nil。
     var trialDaysRemaining: Int? {
-        QuotaTier.trialDaysRemaining(createdAt: createdAt, weeklyLimit: monthlyLimit, now: Date())
+        guard let end = trialEndsAt else { return nil }
+        let seconds = end.timeIntervalSinceNow
+        guard seconds > 0 else { return 0 }
+        return Int(ceil(seconds / QuotaTier.secondsPerDay))
     }
 
     /// 账号列表上的档位徽章文案。免费档是常态，返回 nil 以免列表被噪音塞满。
     var tierBadgeText: String? {
-        QuotaTier.badgeText(weeklyLimit: monthlyLimit, createdAt: createdAt, now: Date())
+        if let end = trialEndsAt {
+            let days = max(Int(ceil(end.timeIntervalSinceNow / QuotaTier.secondsPerDay)), 0)
+            if end > Date() { return days > 0 ? "Pro 试用 · 剩 \(days) 天" : "Pro 试用 · 今日到期" }
+        }
+        return QuotaTier.badgeText(weeklyLimit: effectiveMonthlyLimit, createdAt: createdAt, now: Date())
     }
 
     var isUsable: Bool {

@@ -11,6 +11,8 @@ struct EgressTabView: View {
     @EnvironmentObject private var store: SwitchboardStore
     @State private var isWorking = false
     @State private var testingAccountID: UUID?
+    @State private var subscriptionText = ""
+    @State private var subscriptionInitialized = false
 
     private var entries: [EgressPortEntry] { store.egressPortEntries() }
     private var assignedCount: Int { store.state.accounts.filter { $0.egressNode != nil }.count }
@@ -40,6 +42,7 @@ struct EgressTabView: View {
                     currentCard.frame(width: 340)
                 }
 
+                subscriptionCard
                 assignmentsCard
                 rulesCard
             }
@@ -47,6 +50,78 @@ struct EgressTabView: View {
             .frame(maxWidth: 1120, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .center)
         }
+        .onAppear {
+            if !subscriptionInitialized {
+                subscriptionText = store.state.settings.egressSubscriptionURL
+                subscriptionInitialized = true
+            }
+        }
+    }
+
+    // MARK: 代理订阅（v4.2.0）
+
+    private var subscriptionCard: some View {
+        SettingsCard(
+            title: "代理订阅（节点来源）",
+            symbolName: "link",
+            footnote: "在下面粘贴 Clash 订阅链接并点「保存并更新订阅」。会自动拉取节点；在线失败时优先用 FlClash 本地订阅缓存，仍失败则退回 FlClash 当前配置。更新后会做节点延迟测速，并把健康节点随机分配给活跃账号（每号不重复）。"
+        ) {
+            TextField("https://…/api/v1/client/subscribe?token=…（留空则使用 FlClash 当前配置）", text: $subscriptionText)
+                .textFieldStyle(.roundedBorder)
+                .disabled(isWorking)
+
+            HStack(spacing: 8) {
+                Button {
+                    run {
+                        subscriptionInitialized = true
+                        _ = await store.applyEgressSubscription(url: subscriptionText)
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        if isWorking { ProgressView().controlSize(.small) }
+                        Label("保存并更新订阅", systemImage: "arrow.down.circle.fill")
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.indigo)
+                .controlSize(.small)
+                .disabled(isWorking)
+
+                Button {
+                    subscriptionText = ""
+                    subscriptionInitialized = true
+                    run { _ = await store.applyEgressSubscription(url: "") }
+                } label: {
+                    Label("清空（改用 FlClash 配置）", systemImage: "xmark.circle")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(isWorking)
+            }
+
+            let summary = store.egressSubscriptionSummary()
+            let record = store.egressHealthRecord()
+            let healthyCount = record.delays.values.filter { $0 > 0 }.count
+            InfoLine(label: "当前节点来源", value: summary.source, color: .secondary)
+            if let updated = summary.updatedAt {
+                InfoLine(label: "最近更新", value: Self.formatDate(updated), color: .secondary)
+            }
+            if let errorText = summary.error, !errorText.isEmpty {
+                NoteLine(text: errorText, color: .orange, lineLimit: 2)
+            }
+            if !record.delays.isEmpty {
+                let stamp = record.checkedAt.map { Self.formatDate($0) } ?? "—"
+                InfoLine(label: "健康节点", value: "\(healthyCount) / \(store.egressPortEntries().count) · 测速于 \(stamp)", color: healthyCount > 0 ? .green : .orange)
+            }
+        }
+    }
+
+    private static func formatDate(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "M月d日 HH:mm"
+        return formatter.string(from: date)
     }
 
     // MARK: 出口层状态
@@ -102,7 +177,9 @@ struct EgressTabView: View {
 
             Divider()
 
-            InfoLine(label: "节点来源（只读）", value: store.egressSourceConfigURL().path, color: .secondary)
+            let hasSubCache = !store.state.settings.egressSubscriptionURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && FileManager.default.fileExists(atPath: store.egressSubscriptionCacheURL.path)
+            InfoLine(label: "节点配置文件", value: hasSubCache ? store.egressSubscriptionCacheURL.path : store.egressSourceConfigURL().path, color: .secondary)
             InfoLine(label: "出口进程", value: store.mihomoExecutablePath() ?? "未找到 mihomo", color: .secondary)
             InfoLine(label: "端口范围", value: entries.isEmpty ? "—" : "127.0.0.1:\(entries.first?.port ?? 0)–\(entries.last?.port ?? 0)", color: .secondary)
         }

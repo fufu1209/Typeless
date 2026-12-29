@@ -81,6 +81,12 @@ enum TypelessSwitchboardMain {
         if CommandLine.arguments.contains("--silent-register") {
             runStandaloneSilentRegisterAndExit()
         }
+        // v4.2.0：设置并立即应用代理订阅（保存到本地 settings + 拉取/缓存 + 重建出口层 + 随机分配健康节点）。
+        //   TypelessSwitchboard --egress-subscribe <url>
+        if let subIndex = CommandLine.arguments.firstIndex(of: "--egress-subscribe"),
+           CommandLine.arguments.indices.contains(subIndex + 1) {
+            runStandaloneEgressSubscribeAndExit(url: CommandLine.arguments[subIndex + 1])
+        }
         // v2.9.0：把桌面端恢复到某个可用账号（默认挑剩余额度最多的可用会话）。
         //   TypelessSwitchboard --repair-login [--email x@y]
         if CommandLine.arguments.contains("--repair-login") {
@@ -378,6 +384,30 @@ enum TypelessSwitchboardMain {
             } else {
                 print("current: unknown (liveEmail=\(email))")
             }
+            exit(ok ? 0 : 1)
+        }
+        RunLoop.main.run()
+        exit(0)
+    }
+
+    /// v4.2.0：保存并应用代理订阅。
+    @MainActor
+    private static func runStandaloneEgressSubscribeAndExit(url: String) -> Never {
+        let store = SwitchboardStore(runMode: .daemonOnce)
+        Task { @MainActor in
+            let ok = await store.applyEgressSubscription(url: url)
+            let summary = store.egressSubscriptionSummary()
+            let health = store.egressHealthRecord()
+            let healthy = health.delays.values.filter { $0 > 0 }.count
+            print("egress-subscribe: ok=\(ok) source=\(summary.source) nodes=\(store.egressPortEntries().count) healthy=\(healthy) error=\(summary.error ?? "-")")
+            print("status: \(store.egressStatusMessage)")
+            let snapshot = await TypelessCDPQuotaReader(port: store.cdpQuotaPort).readQuota()
+            let email = snapshot?.email ?? store.liveAccountEmail
+            if let current = store.state.accounts.first(where: { $0.email.lowercased() == email.lowercased() }) {
+                print("current: email=\(current.email) node=\(current.egressNode ?? "-") proxy=\(store.egressProxyServer(for: current) ?? "-")")
+            }
+            let assigned = store.state.accounts.filter { $0.egressNode != nil }.count
+            print("assigned: \(assigned)/\(store.state.accounts.count)")
             exit(ok ? 0 : 1)
         }
         RunLoop.main.run()

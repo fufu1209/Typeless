@@ -34,6 +34,8 @@ struct AppSettings: Codable, Equatable, Sendable {
     var isCDPQuotaEnabled: Bool
     /// v2.8.0：CDP 调试端口（1024–65535，默认 9333）。
     var cdpQuotaPort: Int
+    /// v4.2.0：独立出口的代理订阅链接（Clash 订阅）。留空则只读 FlClash 当前配置。
+    var egressSubscriptionURL: String = ""
 
     static let defaults = AppSettings(
         typelessLoginURL: typelessDefaultLoginURL,
@@ -75,6 +77,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         case quotaCycleTimeZoneIdentifier
         case isCDPQuotaEnabled
         case cdpQuotaPort
+        case egressSubscriptionURL
     }
 
     init(
@@ -90,7 +93,8 @@ struct AppSettings: Codable, Equatable, Sendable {
         keepRunningInBackground: Bool,
         quotaCycleTimeZoneIdentifier: String,
         isCDPQuotaEnabled: Bool = true,
-        cdpQuotaPort: Int = TypelessQuotaBridge.defaultPort
+        cdpQuotaPort: Int = TypelessQuotaBridge.defaultPort,
+        egressSubscriptionURL: String = ""
     ) {
         self.typelessLoginURL = typelessLoginURL
         self.moeMailBaseURL = moeMailBaseURL
@@ -105,6 +109,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         self.quotaCycleTimeZoneIdentifier = quotaCycleTimeZoneIdentifier
         self.isCDPQuotaEnabled = isCDPQuotaEnabled
         self.cdpQuotaPort = TypelessQuotaBridge.normalizePort(cdpQuotaPort)
+        self.egressSubscriptionURL = egressSubscriptionURL
     }
 
     /// 周额度周期时区。空串（跟随系统）时返回 nil，由调用方回落到 `TimeZone.current`。
@@ -148,6 +153,8 @@ struct AppSettings: Codable, Equatable, Sendable {
         cdpQuotaPort = TypelessQuotaBridge.normalizePort(
             try container.decodeIfPresent(Int.self, forKey: .cdpQuotaPort) ?? fallback.cdpQuotaPort
         )
+        egressSubscriptionURL = try container.decodeIfPresent(String.self, forKey: .egressSubscriptionURL)
+            ?? fallback.egressSubscriptionURL
     }
 }
 

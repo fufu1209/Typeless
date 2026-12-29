@@ -266,4 +266,4 @@ final class SwitchboardAppDelegate: NSObject, NSApplicationDelegate, ObservableO
     }
 }
 
-/// 5-tab 根容器（见 `UI/RootView.swift`）。旧的侧边栏 / Inspector 已在 v2.2.0 拆分到 UI/ 下各 tab。
+/// v4.0.0 根容器：侧边栏 + 6 页（见 `UI/RootView.swift`）。

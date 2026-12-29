@@ -6,7 +6,7 @@ multiple accounts when the free **2,000 words/week** quota runs low.
 [![Platform](https://img.shields.io/badge/macOS-13%2B-blue.svg)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6.0-orange.svg)](https://swift.org)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-4.0.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-4.0.1-blue.svg)](CHANGELOG.md)
 
 > 🌏 [中文版 README](README.md) — the Chinese one is more detailed.
 
@@ -23,6 +23,9 @@ another account, and walk through the onboarding wizard again — possibly a few
 You register a pool of accounts once. When the active account's quota gets low, the tool
 **silently switches** to the next one that still has quota:
 
+- **3-day Pro trial rotation (v3.0+)** — new accounts start a 3-day Pro trial (23,333 words/week).
+  The tool switches to the next fresh trial account before expiry; expired members fall back into
+  the free pool (2,000 words/week) as silent-switch fallback
 - **Silent switching** — injects the saved desktop session, no password typing, no onboarding wizard
 - **Quota guard** — a lightweight LaunchAgent watches the quota even when the app is closed
 - **Batch signup** — creates accounts automatically using a self-hosted catch-all email service
@@ -39,32 +42,32 @@ Everything stays on your machine: accounts live in
 `~/Library/Application Support/TypelessSwitchboard/`, passwords in macOS Keychain.
 **This repository contains code only — no keys, no passwords, no account data.**
 
-<!-- TODO: add a screenshot / short GIF of the menu bar and the account pool here -->
-
 ## Screenshots
 
 All sensitive data (real emails, the private MoeMail domain, usernames, passwords) is masked
 in the screenshots below.
 
-### Account pool
+Since v4.0.0 the UI is a sidebar with six pages: Overview / Membership / Pool / Quota guard /
+Registration & email / Diagnostics. **Membership and pool are separate**: the Membership page
+holds only 3-day Pro trial accounts; the Pool page holds free accounts (including expired members).
 
-![Account pool](docs/images/screenshot-1-account-pool.png)
+### Overview
 
-### Smart switching
+![Overview](docs/images/screenshot-1-overview.png)
 
-![Smart switching](docs/images/screenshot-2-smart-switch.png)
+### Membership (3-day Pro trial accounts)
+
+![Membership](docs/images/screenshot-2-membership.png)
+
+### Pool (free accounts)
+
+![Pool](docs/images/screenshot-3-pool.png)
 
 ### Quota guard
 
-![Quota guard](docs/images/screenshot-3-quota-guard.png)
+![Quota guard](docs/images/screenshot-4-quota-guard.png)
 
-### Registration & email (after self-hosting MoeMail)
-
-![Registration & email](docs/images/screenshot-4-registration.png)
-
-### Diagnostics
-
-![Diagnostics](docs/images/screenshot-5-diagnostics.png)
+> Registration & email and Diagnostics pages are available inside the app.
 
 ---
 

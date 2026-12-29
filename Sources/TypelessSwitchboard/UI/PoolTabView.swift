@@ -10,7 +10,7 @@ import TypelessSwitchboardCore
 // - `LegacyContentView.filteredAccounts`（6043-6073）、`detailArea`（6076-6092）、
 //   `accountBinding(index:)`（6094-6102）；
 // - `InspectorView.accountPoolPanel` 的 9 个工具按钮（6719-6859），
-//   去掉了属于「智能换号」tab 的两个换号按钮；
+//   去掉了换号按钮（换号统一在顶部状态带「换会员号」）；
 // - `InspectorView.reviewQueuePanel`（6861-6910）。
 //
 // 这一页只回答一个问题：**我手上有哪些账号，它们各自是什么状态。**
@@ -190,7 +190,7 @@ struct PoolTabView: View {
         SettingsCard(
             title: "账号池工具",
             symbolName: "tray.full",
-            footnote: "生成、备份、导入、体检。换号与注册动作已分别移到「智能换号」「注册与邮箱」两页。"
+            footnote: "生成、备份、导入、体检。换号在顶部「换会员号」，注册在「注册与邮箱」页。"
         ) {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
                 Stepper(value: $candidateCount, in: 1...30) {

@@ -1935,13 +1935,16 @@ public enum SmartSwitchPolicy {
                 let lhsTrial = lhs.isTrialActive(now: now)
                 let rhsTrial = rhs.isTrialActive(now: now)
                 if lhsTrial != rhsTrial { return lhsTrial }
-                if lhs.remainingCharacters == rhs.remainingCharacters {
-                    if let le = lhs.trialEndsAt, let re = rhs.trialEndsAt, le != re {
-                        return le > re
-                    }
-                    return lhs.email.localizedCaseInsensitiveCompare(rhs.email) == .orderedAscending
+                // v4.2.2：同为试用号时，**到期越晚越优先**（即使剩余额度略少）。
+                // 这样到期切换总是切到能撑最久的那个会员号，保证连续覆盖不断档；
+                // 之前按剩余额度排序，可能切到马上也要到期的号，几小时后又得切一次。
+                if lhsTrial, let le = lhs.trialEndsAt, let re = rhs.trialEndsAt, le != re {
+                    return le > re
                 }
-                return lhs.remainingCharacters > rhs.remainingCharacters
+                if lhs.remainingCharacters != rhs.remainingCharacters {
+                    return lhs.remainingCharacters > rhs.remainingCharacters
+                }
+                return lhs.email.localizedCaseInsensitiveCompare(rhs.email) == .orderedAscending
             }
 
         let currentTrialActive = (currentTrialEndsAt ?? .distantPast) > now

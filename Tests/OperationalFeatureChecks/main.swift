@@ -3236,6 +3236,25 @@ struct OperationalFeatureChecks {
               "试用到期前：应提前切到新的试用号")
         check(trialExpiry.reason.contains("试用"), "试用到期切换的原因要写明")
 
+        // v4.2.2：到期切换时优先选「到期最晚」的试用号（即使它剩余额度略少），
+        // 避免切到几小时后就到期的号，保证会员号连续覆盖。
+        let trialSoon = SmartSwitchCandidate(
+            id: UUID(), email: "soon@example.com", remainingCharacters: 8000,
+            hasSilentSessionPayload: true, trialEndsAt: t0.addingTimeInterval(86400 + 7200)
+        )
+        let trialLasting = SmartSwitchCandidate(
+            id: UUID(), email: "lasting@example.com", remainingCharacters: 500,
+            hasSilentSessionPayload: true, trialEndsAt: t0.addingTimeInterval(2 * 86400 + 7200)
+        )
+        let latestExpiry = SmartSwitchPolicy.decide(
+            currentRemaining: 5000, threshold: 200, forceSwitch: false,
+            candidates: [trialSoon, trialLasting],
+            allowFullAutomaticReplacement: false,
+            currentTrialEndsAt: trialEnd, now: t0
+        )
+        check(latestExpiry.path == .silentPoolSwitch && latestExpiry.targetEmail == "lasting@example.com",
+              "到期切换：优先选到期最晚的试用号（即使剩余额度略少）")
+
         // 当前试用快到期，但没有仍在试用期的备用号 → 不切（留在当前号降级为免费号）
         let trialExpiryNoSpare = SmartSwitchPolicy.decide(
             currentRemaining: 5000, threshold: 200, forceSwitch: false,

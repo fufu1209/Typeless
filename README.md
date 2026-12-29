@@ -5,7 +5,7 @@
 [![Platform](https://img.shields.io/badge/macOS-13%2B-blue.svg)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6.0-orange.svg)](https://swift.org)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-4.2.1-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-4.2.2-blue.svg)](CHANGELOG.md)
 
 > 🌍 [English README](README.en.md)
 
@@ -98,7 +98,7 @@ open /Applications/TypelessSwitchboard.app
 
 ## 更新记录
 
-**当前版本 v4.2.1**（2026-12-29）。完整记录见 [CHANGELOG.md](CHANGELOG.md)。
+**当前版本 v4.2.2**（2026-12-29）。完整记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 最近的主要变化：**界面与信息架构大改版**（v4.0.0 —— 侧边栏 + 6 页：总览 / 会员 / 号池 / 额度守护 / 注册与邮箱 / 自检排障；「会员是会员，号池是号池」，会员页只放 3 天 Pro 试用号，号池页只放免费号；全新卡片设计系统与顶部状态带）、
 **3 天 Pro 试用轮换管线**（v3.0.0 —— 新号 = 3 天 Pro（23333 字/周），
@@ -170,7 +170,7 @@ launchd 却显示一切正常；现在守护只读 0600 边车密源，另加 20
 - **App 内循环监控（可选）**：打开 App 时可勾选「打开本 App 时循环监控」；默认关闭，避免占后台。
 - **热备池**：额度还够时，后台预注册 1 个带静默会话缓存的备用号；真正低额度时秒切，尽量让你感觉不到。
 - **换会员号（手动）**：顶部状态带 / 会员页 / 总览大卡点一下即可。优先切到仍在试用期的会员号；没有时切到池里可用的免费号；失败再全自动注册。
-- **每号独立出口（IP 隔离，v4.2.0）**：独立 mihomo 出口层只读复用 FlClash 节点或界面里填写的 Clash 订阅；每个账号固定一个节点 + 本地端口；浏览器注册与账号浏览器会话走该端口（已实测出口 IP 随节点变化）。订阅更新后自动做延迟测速并随机分配健康节点。「独立出口」页有订阅链接输入框。Typeless 2.18.0 桌面端会覆盖 `--proxy-server`，桌面端出口目前仍跟随 FlClash 全局节点（已知限制）。
+- **每号独立出口（IP 隔离，见 [docs/VIP-AUTOPILOT.md](docs/VIP-AUTOPILOT.md)）**：独立 mihomo 出口层只读复用 FlClash 节点或界面里填写的 Clash 订阅；每个账号固定一个节点 + 本地端口；浏览器注册与账号浏览器会话走该端口（已实测出口 IP 随节点变化）。订阅更新后自动做延迟测速并随机分配健康节点。「独立出口」页有订阅链接输入框。Typeless 2.18.0 桌面端会覆盖 `--proxy-server`，桌面端出口目前仍跟随 FlClash 全局节点（已知限制）。
 - **静默换号也会轮换设备身份**：注入新号会话前按 `resetDevice` 清理 Keychain / `device.cache` / 桌面登录残留，避免同一 deviceId 挂过多账号触发 Typeless「设备登录用户数超限」。
 - **设备用户数超限自动降级**：同步额度或静默切换时若识别到 `The number of users logged into this device has exceeded the limit`（及中文同类文案），会跳过静默池切换，自动走全自动重置设备并注册/换号。
 - 全自动注册换号：创建 MoeMail 邮箱、Playwright 注册、验证码填表；成功后从浏览器 profile 固化桌面静默会话缓存。热备注册不会清理/切换你当前正在用的桌面号。
